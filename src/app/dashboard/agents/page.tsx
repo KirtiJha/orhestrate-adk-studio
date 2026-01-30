@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import {
   Bot,
   Plus,
@@ -511,8 +511,13 @@ function AgentDetailSheet({
 }
 
 export default function AgentsPage() {
-  const { getActiveEnvironment } = useEnvironmentStore();
-  const activeEnv = getActiveEnvironment();
+  // Use reactive selectors instead of getActiveEnvironment() snapshot
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnv = useMemo(
+    () => environments.find((e) => e.name === activeEnvironmentName),
+    [environments, activeEnvironmentName]
+  );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");

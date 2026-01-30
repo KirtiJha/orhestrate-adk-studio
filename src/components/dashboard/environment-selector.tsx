@@ -19,15 +19,20 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
-import { useEnvironmentStore } from "@/lib/store";
+import { useEnvironmentStore, useDashboardStore } from "@/lib/store";
 
 export function EnvironmentSelector() {
   const [open, setOpen] = React.useState(false);
   const { environments, activeEnvironmentName, setActiveEnvironment } = useEnvironmentStore();
+  const { invalidateAllCaches } = useDashboardStore();
 
   const activeEnv = environments.find((e) => e.name === activeEnvironmentName);
 
   const handleSelect = (envName: string) => {
+    // Invalidate caches when switching environments
+    if (envName !== activeEnvironmentName) {
+      invalidateAllCaches();
+    }
     setActiveEnvironment(envName);
     setOpen(false);
   };

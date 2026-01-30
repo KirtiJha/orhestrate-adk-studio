@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { Bot, Wrench, Package, Link2, Globe, ArrowRight } from "lucide-react";
 import { StatsCard } from "@/components/dashboard";
 import { Button } from "@/components/ui/button";
@@ -14,9 +15,17 @@ import { useEnvironmentStore, useDashboardStore } from "@/lib/store";
 import Link from "next/link";
 
 export default function DashboardPage() {
-  const { environments, getActiveEnvironment } = useEnvironmentStore();
+  // Use reactive selectors instead of getActiveEnvironment() snapshot
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnv = useMemo(
+    () => environments.find((e) => e.name === activeEnvironmentName),
+    [environments, activeEnvironmentName]
+  );
   const { stats } = useDashboardStore();
-  const activeEnv = getActiveEnvironment();
+
+  // Determine if environment is usable (connected with API key)
+  const isConnected = activeEnv?.isConnected && activeEnv?.apiKey;
 
   // Quick actions
   const quickActions = [
@@ -56,41 +65,66 @@ export default function DashboardPage() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <StatsCard
           title="Agents"
-          value={stats.totalAgents}
+          value={isConnected ? stats.totalAgents : 0}
           description="Total AI agents"
           icon={Bot}
         />
         <StatsCard
           title="Tools"
-          value={stats.totalTools}
+          value={isConnected ? stats.totalTools : 0}
           description="Available tools"
           icon={Wrench}
         />
         <StatsCard
           title="Toolkits"
-          value={stats.totalToolkits}
+          value={isConnected ? stats.totalToolkits : 0}
           description="Imported toolkits"
           icon={Package}
         />
         <StatsCard
           title="Connections"
-          value={stats.totalConnections}
+          value={isConnected ? stats.totalConnections : 0}
           description="Active connections"
           icon={Link2}
         />
       </div>
 
-      {/* No API Key Warning */}
-      {!activeEnv?.apiKey && (
+      {/* Not Connected Warning */}
+      {activeEnv && !isConnected && (
         <Card className="border-dashed">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Globe className="h-5 w-5" />
-              No Environment Activated
+              {!activeEnv.apiKey ? "API Key Required" : "Not Connected"}
             </CardTitle>
             <CardDescription>
-              Set up an API key for your environment to start managing
-              your agents, tools, and toolkits.
+              {!activeEnv.apiKey 
+                ? `Set up an API key for "${activeEnv.name}" to start managing your agents, tools, and toolkits.`
+                : `Connect to "${activeEnv.name}" to fetch your agents, tools, and toolkits.`
+              }
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link href="/dashboard/environments">
+              <Button>
+                <Globe className="mr-2 h-4 w-4" />
+                Manage Environments
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* No Environment Selected */}
+      {!activeEnv && (
+        <Card className="border-dashed">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Globe className="h-5 w-5" />
+              No Environment Selected
+            </CardTitle>
+            <CardDescription>
+              Select or add an environment to get started.
             </CardDescription>
           </CardHeader>
           <CardContent>

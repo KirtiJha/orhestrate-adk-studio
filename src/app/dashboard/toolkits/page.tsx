@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import {
   Package,
   Plus,
@@ -382,8 +382,13 @@ function ToolkitDetailSheet({
 }
 
 export default function ToolkitsPage() {
-  const { getActiveEnvironment } = useEnvironmentStore();
-  const activeEnv = getActiveEnvironment();
+  // Use reactive selectors instead of getActiveEnvironment() snapshot
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnv = useMemo(
+    () => environments.find((e) => e.name === activeEnvironmentName),
+    [environments, activeEnvironmentName]
+  );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -691,8 +696,8 @@ export default function ToolkitsPage() {
                   {/* Tool Preview */}
                   {toolkit.tools && toolkit.tools.length > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      {toolkit.tools.slice(0, 3).map((tool) => (
-                        <Badge key={tool.id || tool.name} variant="outline" className="text-xs">
+                      {toolkit.tools.slice(0, 3).map((tool, index) => (
+                        <Badge key={`${toolkit.name}-tool-${index}`} variant="outline" className="text-xs">
                           {tool.displayName || tool.name}
                         </Badge>
                       ))}

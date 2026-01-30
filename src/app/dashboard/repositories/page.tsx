@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import {
   GitBranch,
   FolderGit2,
@@ -625,8 +625,13 @@ function RepositoryCard({
 }
 
 export default function RepositoriesPage() {
-  const { getActiveEnvironment } = useEnvironmentStore();
-  const activeEnv = getActiveEnvironment();
+  // Use reactive selectors instead of getActiveEnvironment() snapshot
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnv = useMemo(
+    () => environments.find((e) => e.name === activeEnvironmentName),
+    [environments, activeEnvironmentName]
+  );
   const {
     repositories,
     addRepository,
