@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Moon, Sun, Bell, User, LogOut, HelpCircle, Wifi, WifiOff } from "lucide-react";
+import { Moon, Sun, HelpCircle, Wifi, WifiOff, BookOpen, Terminal, Github, ExternalLink } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +12,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useEnvironmentStore } from "@/lib/store";
 import { EnvironmentSelector } from "./environment-selector";
@@ -23,6 +22,28 @@ export function Header() {
   const environments = useEnvironmentStore((state) => state.environments);
   const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
   const activeEnv = environments.find((e) => e.name === activeEnvironmentName);
+
+  // Help links
+  const helpLinks = [
+    {
+      label: "ADK Documentation",
+      href: "https://developer.watson-orchestrate.ibm.com/public/adk/latest/",
+      icon: BookOpen,
+      description: "Official ADK documentation",
+    },
+    {
+      label: "CLI Reference",
+      href: "https://developer.watson-orchestrate.ibm.com/public/adk/latest/cli/",
+      icon: Terminal,
+      description: "Command line interface guide",
+    },
+    {
+      label: "GitHub Repository",
+      href: "https://github.com/watson-developer-cloud/orchestrate-python-sdk",
+      icon: Github,
+      description: "Source code and examples",
+    },
+  ];
 
   return (
     <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b bg-background px-6">
@@ -44,20 +65,51 @@ export function Header() {
 
       {/* Right side - Actions */}
       <div className="flex items-center gap-2">
-        {/* Help */}
-        <Button variant="ghost" size="icon">
-          <HelpCircle className="h-5 w-5" />
-          <span className="sr-only">Help</span>
-        </Button>
-
-        {/* Notifications */}
-        <Button variant="ghost" size="icon" className="relative">
-          <Bell className="h-5 w-5" />
-          <span className="sr-only">Notifications</span>
-          <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-primary text-[10px] font-medium text-primary-foreground flex items-center justify-center">
-            3
-          </span>
-        </Button>
+        {/* Help dropdown */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon">
+              <HelpCircle className="h-5 w-5" />
+              <span className="sr-only">Help</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuLabel>Help & Resources</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {helpLinks.map((link) => (
+              <DropdownMenuItem key={link.href} asChild>
+                <a
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-start gap-3 cursor-pointer"
+                >
+                  <link.icon className="h-4 w-4 mt-0.5 shrink-0" />
+                  <div className="flex-1">
+                    <div className="flex items-center gap-1">
+                      <span className="font-medium">{link.label}</span>
+                      <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                    </div>
+                    <p className="text-xs text-muted-foreground">{link.description}</p>
+                  </div>
+                </a>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <a
+                href="https://github.com/watson-developer-cloud/orchestrate-python-sdk/issues"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cursor-pointer"
+              >
+                <Github className="mr-2 h-4 w-4" />
+                Report an Issue
+                <ExternalLink className="ml-auto h-3 w-3 text-muted-foreground" />
+              </a>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         {/* Theme toggle */}
         <Button
@@ -69,43 +121,6 @@ export function Header() {
           <Moon className="absolute h-5 w-5 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
           <span className="sr-only">Toggle theme</span>
         </Button>
-
-        {/* User menu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="relative h-9 w-9 rounded-full">
-              <Avatar className="h-9 w-9">
-                <AvatarFallback className="bg-primary text-primary-foreground">
-                  U
-                </AvatarFallback>
-              </Avatar>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-56" align="end" forceMount>
-            <DropdownMenuLabel className="font-normal">
-              <div className="flex flex-col space-y-1">
-                <p className="text-sm font-medium">Developer</p>
-                <p className="text-xs text-muted-foreground">
-                  developer@example.com
-                </p>
-              </div>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem>
-              <User className="mr-2 h-4 w-4" />
-              Profile
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <HelpCircle className="mr-2 h-4 w-4" />
-              Documentation
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-red-600">
-              <LogOut className="mr-2 h-4 w-4" />
-              Log out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
       </div>
     </header>
   );
