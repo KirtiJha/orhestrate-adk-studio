@@ -21,6 +21,11 @@ import {
   Settings2,
   Server,
   FileCode,
+  Globe,
+  Users,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -153,19 +158,36 @@ function ConnectionDetailSheet({
 }) {
   if (!connection) return null;
 
-  const getTypeBadge = (type?: string) => {
-    switch (type) {
-      case "oauth":
-        return <Badge className="bg-blue-500/10 text-blue-600 border-blue-200">OAuth</Badge>;
-      case "api_key":
-        return <Badge className="bg-purple-500/10 text-purple-600 border-purple-200">API Key</Badge>;
-      case "basic":
-        return <Badge className="bg-orange-500/10 text-orange-600 border-orange-200">Basic Auth</Badge>;
-      case "bearer":
-        return <Badge className="bg-cyan-500/10 text-cyan-600 border-cyan-200">Bearer</Badge>;
-      default:
-        return <Badge variant="outline">{type || "Unknown"}</Badge>;
+  // Get auth type from multiple possible fields
+  const getAuthType = () => {
+    return connection.security_scheme
+      || connection.kind 
+      || connection.connection_type 
+      || connection.environments?.draft?.kind 
+      || connection.environments?.live?.kind;
+  };
+
+  const getTypeBadge = (kind?: string) => {
+    const authType = kind?.toLowerCase();
+    if (authType?.includes('oauth')) {
+      return <Badge variant="secondary" className="font-normal">OAuth</Badge>;
     }
+    if (authType === 'key_value' || authType?.includes('key_value') || authType === 'api_key' || authType === 'apikey') {
+      return <Badge variant="secondary" className="font-normal">API Key</Badge>;
+    }
+    if (authType === 'basic' || authType === 'basic_auth') {
+      return <Badge variant="secondary" className="font-normal">Basic</Badge>;
+    }
+    if (authType === 'bearer' || authType === 'bearer_token') {
+      return <Badge variant="secondary" className="font-normal">Bearer</Badge>;
+    }
+    if (authType === 'api_key_auth') {
+      return <Badge variant="secondary" className="font-normal">API Key</Badge>;
+    }
+    if (authType === 'none' || authType === 'no_auth') {
+      return <Badge variant="outline" className="font-normal">None</Badge>;
+    }
+    return <Badge variant="outline" className="font-normal text-muted-foreground">{kind || "Unknown"}</Badge>;
   };
 
   const getStatusBadge = (status?: string) => {
@@ -225,7 +247,7 @@ function ConnectionDetailSheet({
           </div>
         </SheetHeader>
 
-        <ScrollArea className="flex-1 -mx-6 px-6 mt-2">
+        <ScrollArea className="flex-1 -mx-6 px-6 mt-2" style={{ maxHeight: 'calc(100vh - 220px)' }}>
           <div className="space-y-6 pb-8">
             {/* Quick Stats */}
             <div className="grid grid-cols-2 gap-3">
@@ -234,16 +256,54 @@ function ConnectionDetailSheet({
                   <Key className="h-3.5 w-3.5" />
                   <span className="text-xs font-medium">Auth Type</span>
                 </div>
-                {getTypeBadge(connection.type)}
+                {getTypeBadge(getAuthType())}
+              </div>
+              <div className="p-3 rounded-lg bg-muted/50">
+                <div className="flex items-center gap-2 text-muted-foreground mb-1">
+                  <Globe className="h-3.5 w-3.5" />
+                  <span className="text-xs font-medium">Environment</span>
+                </div>
+                <Badge variant={connection.environment === 'live' ? 'default' : 'secondary'} className="font-normal">
+                  {connection.environment === 'live' ? 'Live' : 'Draft'}
+                </Badge>
+              </div>
+              <div className="p-3 rounded-lg bg-muted/50">
+                <div className="flex items-center gap-2 text-muted-foreground mb-1">
+                  <Users className="h-3.5 w-3.5" />
+                  <span className="text-xs font-medium">Preference</span>
+                </div>
+                <Badge variant="outline" className="font-normal">
+                  {connection.preference === 'team' ? 'Team' : 'Personal'}
+                </Badge>
               </div>
               <div className="p-3 rounded-lg bg-muted/50">
                 <div className="flex items-center gap-2 text-muted-foreground mb-1">
                   <Settings2 className="h-3.5 w-3.5" />
-                  <span className="text-xs font-medium">Status</span>
+                  <span className="text-xs font-medium">Credentials</span>
                 </div>
-                {getStatusBadge(connection.status)}
+                {connection.credentials_entered ? (
+                  <Badge variant="outline" className="font-normal text-green-600 dark:text-green-400">
+                    <CheckCircle2 className="h-3 w-3 mr-1" />
+                    Configured
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="font-normal text-amber-600 dark:text-amber-400">
+                    <XCircle className="h-3 w-3 mr-1" />
+                    Pending
+                  </Badge>
+                )}
               </div>
             </div>
+
+            {/* SSO Status */}
+            {connection.sso !== undefined && (
+              <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                <span className="text-sm text-muted-foreground">Single Sign-On (SSO)</span>
+                <Badge variant="outline" className="font-normal">
+                  {connection.sso ? 'Enabled' : 'Disabled'}
+                </Badge>
+              </div>
+            )}
 
             {/* Description */}
             {connection.description && (
@@ -267,6 +327,23 @@ function ConnectionDetailSheet({
                 Connection Details
               </h4>
               <div className="space-y-2">
+                {connection.server_url && (
+                  <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                    <span className="text-sm text-muted-foreground">Server URL</span>
+                    <div className="flex items-center gap-2">
+                      <code className="text-xs truncate max-w-[200px]">{connection.server_url}</code>
+                      <CopyButton text={connection.server_url} label="Copy URL" />
+                      <Button 
+                        variant="ghost" 
+                        size="icon" 
+                        className="h-6 w-6"
+                        onClick={() => window.open(connection.server_url, '_blank')}
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 {connection.baseUrl && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-sm text-muted-foreground">Base URL</span>
@@ -336,17 +413,26 @@ function ConnectionDetailSheet({
               </h4>
               <div className="grid gap-2 text-sm">
                 <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
-                  <span className="text-muted-foreground">ID</span>
+                  <span className="text-muted-foreground">Connection ID</span>
                   <div className="flex items-center gap-1">
-                    <code className="text-xs font-mono">{connection.id.slice(0, 12)}...</code>
-                    <CopyButton text={connection.id} label="Copy ID" />
+                    <code className="text-xs font-mono">{(connection.connection_id || connection.id || '').slice(0, 12)}...</code>
+                    <CopyButton text={connection.connection_id || connection.id || ''} label="Copy ID" />
                   </div>
                 </div>
-                {connection.createdOn && (
+                {connection.app_id && (
+                  <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                    <span className="text-muted-foreground">App ID</span>
+                    <div className="flex items-center gap-1">
+                      <code className="text-xs font-mono">{connection.app_id}</code>
+                      <CopyButton text={connection.app_id} label="Copy App ID" />
+                    </div>
+                  </div>
+                )}
+                {(connection.created_on || connection.createdOn) && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">Created</span>
                     <span className="text-xs">
-                      {new Date(connection.createdOn).toLocaleString()}
+                      {new Date(connection.created_on || connection.createdOn!).toLocaleString()}
                     </span>
                   </div>
                 )}
@@ -413,35 +499,37 @@ export default function ConnectionsPage() {
     return matchesSearch && matchesType && matchesStatus;
   });
 
-  const getTypeBadge = (type?: string) => {
-    switch (type) {
-      case "oauth":
-        return (
-          <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20">
-            OAuth
-          </Badge>
-        );
-      case "api_key":
-        return (
-          <Badge className="bg-purple-500/10 text-purple-500 border-purple-500/20">
-            API Key
-          </Badge>
-        );
-      case "basic":
-        return (
-          <Badge className="bg-orange-500/10 text-orange-500 border-orange-500/20">
-            Basic Auth
-          </Badge>
-        );
-      case "bearer":
-        return (
-          <Badge className="bg-cyan-500/10 text-cyan-500 border-cyan-500/20">
-            Bearer
-          </Badge>
-        );
-      default:
-        return <Badge variant="outline">{type || "Unknown"}</Badge>;
+  // Get auth type from multiple possible fields
+  const getAuthType = (connection: ExtendedConnection) => {
+    return connection.security_scheme
+      || connection.kind 
+      || connection.connection_type 
+      || connection.authType
+      || connection.environments?.draft?.kind 
+      || connection.environments?.live?.kind;
+  };
+
+  const getTypeBadge = (kind?: string) => {
+    const authType = kind?.toLowerCase();
+    if (authType?.includes('oauth')) {
+      return <Badge variant="secondary" className="font-normal">OAuth</Badge>;
     }
+    if (authType === 'key_value' || authType?.includes('key_value') || authType === 'api_key' || authType === 'apikey') {
+      return <Badge variant="secondary" className="font-normal">API Key</Badge>;
+    }
+    if (authType === 'basic' || authType === 'basic_auth') {
+      return <Badge variant="secondary" className="font-normal">Basic</Badge>;
+    }
+    if (authType === 'bearer' || authType === 'bearer_token') {
+      return <Badge variant="secondary" className="font-normal">Bearer</Badge>;
+    }
+    if (authType === 'api_key_auth') {
+      return <Badge variant="secondary" className="font-normal">API Key</Badge>;
+    }
+    if (authType === 'none' || authType === 'no_auth') {
+      return <Badge variant="outline" className="font-normal">None</Badge>;
+    }
+    return <Badge variant="outline" className="font-normal text-muted-foreground">{kind || "Unknown"}</Badge>;
   };
 
   const getStatusBadge = (status?: string) => {
@@ -646,15 +734,17 @@ export default function ConnectionsPage() {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Type</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Updated</TableHead>
+                  <TableHead>Environment</TableHead>
+                  <TableHead>Preference</TableHead>
+                  <TableHead>Credentials</TableHead>
+                  <TableHead>Created</TableHead>
                   <TableHead className="w-[50px]"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredConnections.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-8">
+                    <TableCell colSpan={7} className="text-center py-8">
                       <Link2 className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
                       <p className="text-muted-foreground">
                         {connections?.length === 0
@@ -664,9 +754,9 @@ export default function ConnectionsPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredConnections.map((connection) => (
+                  filteredConnections.map((connection, index) => (
                     <TableRow 
-                      key={connection.id}
+                      key={`${connection.connection_id || connection.id || index}-${connection.environment || 'default'}`}
                       className="cursor-pointer hover:bg-muted/50"
                       onClick={() => handleViewDetails(connection)}
                     >
@@ -675,22 +765,46 @@ export default function ConnectionsPage() {
                           <p className="font-medium">
                             {connection.displayName || connection.name}
                           </p>
-                          <p className="text-sm text-muted-foreground">
-                            {connection.name}
-                          </p>
+                          {connection.server_url && (
+                            <p className="text-xs text-muted-foreground truncate max-w-[200px]">
+                              {connection.server_url.replace(/^https?:\/\//, '')}
+                            </p>
+                          )}
                         </div>
                       </TableCell>
-                      <TableCell>{getTypeBadge(connection.type)}</TableCell>
-                      <TableCell>{getStatusBadge(connection.status)}</TableCell>
+                      <TableCell>{getTypeBadge(getAuthType(connection))}</TableCell>
+                      <TableCell>
+                        <Badge variant={connection.environment === 'live' ? 'default' : 'secondary'} className="font-normal">
+                          {connection.environment === 'live' ? 'Live' : 'Draft'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className="font-normal">
+                          {connection.preference === 'team' ? 'Team' : 'Personal'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {connection.credentials_entered ? (
+                          <Badge variant="outline" className="font-normal text-green-600 dark:text-green-400">
+                            <CheckCircle2 className="h-3 w-3 mr-1" />
+                            Configured
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="font-normal text-amber-600 dark:text-amber-400">
+                            <XCircle className="h-3 w-3 mr-1" />
+                            Pending
+                          </Badge>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <TooltipProvider>
                           <Tooltip>
-                            <TooltipTrigger className="text-muted-foreground">
-                              {formatRelativeTime(connection.updatedAt)}
+                            <TooltipTrigger className="text-muted-foreground text-sm">
+                              {formatRelativeTime(connection.created_on || connection.createdOn)}
                             </TooltipTrigger>
                             <TooltipContent>
-                              {connection.updatedAt
-                                ? new Date(connection.updatedAt).toLocaleString()
+                              {(connection.created_on || connection.createdOn)
+                                ? new Date(connection.created_on || connection.createdOn!).toLocaleString()
                                 : "Unknown"}
                             </TooltipContent>
                           </Tooltip>
@@ -715,11 +829,19 @@ export default function ConnectionsPage() {
                               Copy Name
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(connection.id); }}
+                              onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(connection.connection_id || connection.id || ''); }}
                             >
                               <Copy className="mr-2 h-4 w-4" />
                               Copy ID
                             </DropdownMenuItem>
+                            {connection.server_url && (
+                              <DropdownMenuItem
+                                onClick={(e) => { e.stopPropagation(); window.open(connection.server_url, '_blank'); }}
+                              >
+                                <ExternalLink className="mr-2 h-4 w-4" />
+                                Open Server URL
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onClick={(e) => e.stopPropagation()}>
                               <RefreshCw className="mr-2 h-4 w-4" />
                               Test Connection

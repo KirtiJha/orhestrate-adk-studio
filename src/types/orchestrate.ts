@@ -85,10 +85,37 @@ export interface LLMConfig {
   maxTokens?: number;
 }
 
+// Tool binding types from Orchestrate API
+export interface ToolBindingOpenAPI {
+  http_method?: string;
+  http_path?: string;
+  security?: unknown[];
+  servers?: string[];
+  connection_id?: string | null;
+}
+
+export interface ToolBindingPython {
+  module?: string;
+  function?: string;
+}
+
+export interface ToolBindingMCP {
+  tool_name?: string;
+  server_url?: string;
+}
+
+export interface ToolBinding {
+  openapi?: ToolBindingOpenAPI;
+  python?: ToolBindingPython;
+  mcp?: ToolBindingMCP;
+  flow?: Record<string, unknown>;
+}
+
 // Tool types from Orchestrate API
 export interface Tool {
   id: string;
   name: string;
+  display_name?: string;
   displayName?: string;
   description?: string;
   type?: 'python' | 'openapi' | 'mcp' | 'custom' | 'flow';
@@ -96,6 +123,7 @@ export interface Tool {
   status?: 'draft' | 'live';
   version?: number;
   versionLabel?: number;
+  toolkit_id?: string | null;
   toolkitId?: string;
   toolkitName?: string;
   parameters?: ToolParameter[];
@@ -103,12 +131,22 @@ export interface Tool {
   outputSchema?: ToolSchema;
   input_schema?: ToolSchema;
   output_schema?: ToolSchema;
+  binding?: ToolBinding;
   connectionId?: string;
   connectionName?: string;
   connection_name?: string;
   app_id?: string;
+  tenant_id?: string;
+  permission?: string;
+  restrictions?: string;
+  is_async?: boolean;
+  bundled_agent_id?: string | null;
+  tags?: string[] | null;
+  created_by?: string;
   createdBy?: string;
+  created_on?: string;
   createdOn?: string;
+  updated_at?: string;
   updatedAt?: string;
 }
 
@@ -148,13 +186,19 @@ export interface Toolkit {
   status?: 'draft' | 'live';
   version?: number;
   versionLabel?: number;
-  tools?: ToolkitTool[];
+  tools?: string[] | ToolkitTool[] | null;  // Can be array of IDs or tool objects
   toolsCount?: number;
   connectionId?: string;
   connectionName?: string;
-  mcpConfig?: MCPConfig;
+  mcp?: MCPConfig;  // Actual API field name
+  mcpConfig?: MCPConfig;  // Legacy field name
+  tenant_id?: string;
+  created_by?: string;
+  created_by_username?: string;
   createdBy?: string;
+  created_on?: string;
   createdOn?: string;
+  updated_at?: string;
   updatedAt?: string;
 }
 
@@ -165,28 +209,56 @@ export interface ToolkitTool {
 }
 
 export interface MCPConfig {
-  source: "files" | "url";
+  source?: 'public-registry' | 'files' | 'url' | string;
   serverUrl?: string;
   transport?: string;
   command?: string;
   args?: string[];
   env?: Record<string, string>;
+  tools?: string[];  // Tool filter patterns like ["*"]
+  connections?: {
+    name?: string;  // Connection ID
+  };
 }
 
 // Connection types from Orchestrate API
+export interface ConnectionEnvironment {
+  kind?: string;
+  type?: 'team' | 'personal' | 'member';
+  server_url?: string;
+  configured?: boolean;
+}
+
 export interface Connection {
   id: string;
+  app_id?: string;
+  connection_id?: string;
   name: string;
   displayName?: string;
   description?: string;
+  icon?: string;
   type?: 'team' | 'personal';
-  kind?: 'key_value' | 'oauth' | 'basic';
+  kind?: string;  // key_value, oauth, basic, api_key, bearer, oauth_auth_code_flow, etc.
+  connection_type?: string;  // Alternative field name from some API endpoints
+  security_scheme?: string;  // bearer_token, api_key, oauth2, basic, etc. (actual API field)
+  auth_type?: string | null;
+  preference?: 'team' | 'personal';
+  environment?: 'draft' | 'live';
+  server_url?: string;
+  sso?: boolean;
+  credentials_entered?: boolean;
   status?: 'configured' | 'pending' | 'active' | 'inactive' | 'error';
   configured?: boolean;
   credentials?: Record<string, string>;
   createdBy?: string;
+  created_on?: string;
   createdOn?: string;
   updatedAt?: string;
+  // Environment-specific configurations
+  environments?: {
+    draft?: ConnectionEnvironment;
+    live?: ConnectionEnvironment;
+  };
 }
 
 // Repository types

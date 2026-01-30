@@ -18,6 +18,13 @@ import type {
 const API_VERSION = "v1";
 const API_VERSION_V1 = "v1";
 
+// Agent environment type (different from OrchestrateEnvironment)
+interface AgentEnvironment {
+  id: string;
+  name: string;
+  current_version?: string;
+}
+
 /**
  * Error class for Orchestrate API errors
  */
@@ -380,13 +387,180 @@ export class OrchestrateClient {
    */
   async listAgentEnvironments(
     agentId: string,
-  ): Promise<OrchestrateEnvironment[]> {
-    return this.request<OrchestrateEnvironment[]>(
+  ): Promise<AgentEnvironment[]> {
+    return this.request<AgentEnvironment[]>(
       "GET",
       `/orchestrate/agents/${agentId}/environment`,
       undefined,
       API_VERSION_V1,
     );
+  }
+
+  /**
+   * Deploy an agent from draft to live environment
+   * POST /v1/orchestrate/agents/{id}/releases
+   * 
+   * Note: This only works on SaaS/CPD instances, not Developer Edition
+   */
+  async deployAgent(agentId: string, comments?: string): Promise<{ success: boolean; message: string }> {
+    // First, get the live environment ID for the agent
+    const environments = await this.listAgentEnvironments(agentId);
+    const liveEnv = environments.find(e => e.name === 'live');
+    
+    if (!liveEnv) {
+      throw new OrchestrateApiError(
+        'No live environment found for this agent. Deploy is only available on SaaS/CPD instances.',
+        400
+      );
+    }
+
+    // Deploy the agent to live
+    await this.request<unknown>(
+      "POST",
+      `/orchestrate/agents/${agentId}/releases`,
+      { 
+        environment_id: liveEnv.id,
+        comments: comments || 'Deployed via ADK Dashboard'
+      },
+      API_VERSION_V1
+    );
+
+    // Poll for deployment status
+    const success = await this.pollDeploymentStatus(agentId, liveEnv.id, 'deploy');
+    
+    return {
+      success,
+      message: success ? 'Agent deployed successfully to live environment' : 'Deployment may still be in progress'
+    };
+  }
+
+  /**
+   * Undeploy an agent from live back to draft
+   * POST /v1/orchestrate/agents/{id}/releases/{version}/undeploy
+   * 
+   * Note: This only works on SaaS/CPD instances, not Developer Edition
+   */
+  async undeployAgent(agentId: string): Promise<{ success: boolean; message: string }> {
+    // First, get the environments to find the current live version
+    const environments = await this.listAgentEnvironments(agentId);
+    const liveEnv = environments.find(e => e.name === 'live');
+    const draftEnv = environments.find(e => e.name === 'draft');
+    
+    if (!liveEnv) {
+      throw new OrchestrateApiError(
+        'No live environment found for this agent. Undeploy is only available on SaaS/CPD instances.',
+        400
+      );
+    }
+
+    // Check if there's a current version deployed
+    const currentVersion = (liveEnv as { current_version?: string }).current_version;
+    if (!currentVersion) {
+      throw new OrchestrateApiError(
+        'Agent is not currently deployed to live environment.',
+        400
+      );
+    }
+
+    // Undeploy the agent
+    await this.request<unknown>(
+      "POST",
+      `/orchestrate/agents/${agentId}/releases/${currentVersion}/undeploy`,
+      {},
+      API_VERSION_V1
+    );
+
+    // Poll for undeployment status
+    const success = await this.pollDeploymentStatus(agentId, draftEnv?.id || liveEnv.id, 'undeploy');
+    
+    return {
+      success,
+      message: success ? 'Agent undeployed successfully from live environment' : 'Undeployment may still be in progress'
+    };
+  }
+
+  /**
+   * Get deployment status for an agent
+   * GET /v1/orchestrate/agents/{id}/releases/status
+   */
+  async getAgentDeploymentStatus(agentId: string, environmentId?: string): Promise<{
+    deployment_status: 'success' | 'failed' | 'in_progress' | 'none';
+    current_version?: string;
+    environments?: AgentEnvironment[];
+  }> {
+    try {
+      // First get environments to understand the state
+      const environments = await this.listAgentEnvironments(agentId);
+      const liveEnv = environments.find(e => e.name === 'live');
+      const targetEnvId = environmentId || liveEnv?.id;
+      
+      if (targetEnvId) {
+        const status = await this.request<{ deployment_status: string; current_version?: string }>(
+          "GET",
+          `/orchestrate/agents/${agentId}/releases/status?environment_id=${targetEnvId}`,
+          undefined,
+          API_VERSION_V1
+        );
+        
+        return {
+          deployment_status: status.deployment_status as 'success' | 'failed' | 'in_progress' | 'none',
+          current_version: status.current_version,
+          environments,
+        };
+      }
+      
+      // If no live environment, check if it's Developer Edition
+      return {
+        deployment_status: 'none',
+        environments,
+      };
+    } catch (error) {
+      // If the status endpoint fails, return none status
+      return {
+        deployment_status: 'none',
+      };
+    }
+  }
+
+  /**
+   * Poll deployment status until complete or timeout
+   */
+  private async pollDeploymentStatus(
+    agentId: string, 
+    environmentId: string, 
+    mode: 'deploy' | 'undeploy',
+    maxRetries: number = 30,
+    delayMs: number = 2000
+  ): Promise<boolean> {
+    const expectedStatus = mode === 'deploy' ? 'success' : 'none';
+    
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const response = await this.request<{ deployment_status: string }>(
+          "GET",
+          `/orchestrate/agents/${agentId}/releases/status?environment_id=${environmentId}`,
+          undefined,
+          API_VERSION_V1
+        );
+
+        const status = response.deployment_status;
+
+        if (status === expectedStatus) {
+          return true;
+        } else if (status === 'failed') {
+          return false;
+        }
+
+        // Wait before next poll
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      } catch {
+        // Continue polling on error
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      }
+    }
+
+    // Timeout - return current state
+    return false;
   }
 
   /**

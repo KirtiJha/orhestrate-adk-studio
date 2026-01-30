@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import {
   Package,
   Plus,
@@ -23,6 +23,9 @@ import {
   Layers,
   Link2,
   Server,
+  Terminal,
+  Globe,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,7 +57,18 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  SheetFooter,
 } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Tooltip,
   TooltipContent,
@@ -68,14 +82,20 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
-import { useCachedToolkits } from "@/lib/hooks/use-dashboard-data";
-import type { Toolkit } from "@/types/orchestrate";
+import { useCachedToolkits, useCachedTools, invalidateToolkitsCache } from "@/lib/hooks/use-dashboard-data";
+import type { Toolkit, Tool } from "@/types/orchestrate";
 
 // Extended toolkit type for additional fields from API
 interface ExtendedToolkit extends Toolkit {
   serverUrl?: string;
   transport?: string;
+  // API snake_case fields
+  created_on?: string;
+  updated_at?: string;
+  created_by?: string;
+  created_by_username?: string;
 }
 
 function formatRelativeTime(dateString?: string): string {
@@ -132,27 +152,49 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
+interface ToolkitDetailSheetProps {
+  toolkit: ExtendedToolkit | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDelete: (toolkit: ExtendedToolkit) => void;
+  toolsMap: Map<string, { name: string; displayName?: string }>;
+  isLoadingTools: boolean;
+}
+
 function ToolkitDetailSheet({
   toolkit,
   open,
   onOpenChange,
-}: {
-  toolkit: ExtendedToolkit | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+  onDelete,
+  toolsMap,
+  isLoadingTools,
+}: ToolkitDetailSheetProps) {
   if (!toolkit) return null;
+
+  // Get MCP config from either field (mcp or mcpConfig)
+  const mcpConfig = toolkit.mcp || toolkit.mcpConfig;
+  
+  // Determine kind - if has mcp config, it's MCP type
+  const effectiveKind = toolkit.kind || (mcpConfig ? 'mcp' : 'custom');
+  
+  // Get tools count - tools can be array of IDs or array of objects
+  const getToolsCount = () => {
+    if (toolkit.toolsCount) return toolkit.toolsCount;
+    if (!toolkit.tools) return 0;
+    if (Array.isArray(toolkit.tools)) return toolkit.tools.length;
+    return 0;
+  };
 
   const getKindBadge = (kind?: string) => {
     switch (kind) {
       case "mcp":
-        return <Badge className="bg-green-500/10 text-green-600 border-green-200">MCP</Badge>;
+        return <Badge variant="secondary" className="font-normal">MCP</Badge>;
       case "openapi":
-        return <Badge className="bg-blue-500/10 text-blue-600 border-blue-200">OpenAPI</Badge>;
+        return <Badge variant="secondary" className="font-normal">OpenAPI</Badge>;
       case "langflow":
-        return <Badge className="bg-purple-500/10 text-purple-600 border-purple-200">Langflow</Badge>;
+        return <Badge variant="secondary" className="font-normal">Langflow</Badge>;
       default:
-        return <Badge variant="outline">{kind || "Custom"}</Badge>;
+        return <Badge variant="outline" className="font-normal">{kind || "Custom"}</Badge>;
     }
   };
 
@@ -160,25 +202,32 @@ function ToolkitDetailSheet({
     switch (status) {
       case "live":
         return (
-          <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5 animate-pulse" />
+          <Badge variant="default" className="font-normal">
+            <span className="w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5" />
             Live
           </Badge>
         );
       case "draft":
+      default:
         return (
-          <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600 border-yellow-200">
+          <Badge variant="secondary" className="font-normal">
             <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
             Draft
           </Badge>
         );
+    }
+  };
+
+  const getSourceBadge = (source?: string) => {
+    switch (source) {
+      case "public-registry":
+        return <Badge variant="outline" className="font-normal"><Globe className="h-3 w-3 mr-1" />Public Registry</Badge>;
+      case "url":
+        return <Badge variant="outline" className="font-normal"><Link2 className="h-3 w-3 mr-1" />URL</Badge>;
+      case "files":
+        return <Badge variant="outline" className="font-normal"><FileCode className="h-3 w-3 mr-1" />Files</Badge>;
       default:
-        return (
-          <Badge variant="secondary">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5" />
-            Draft
-          </Badge>
-        );
+        return source ? <Badge variant="outline" className="font-normal">{source}</Badge> : null;
     }
   };
 
@@ -204,7 +253,7 @@ function ToolkitDetailSheet({
           </div>
         </SheetHeader>
 
-        <ScrollArea className="flex-1 -mx-6 px-6 mt-2">
+        <ScrollArea className="flex-1 -mx-6 px-6 mt-2" style={{ maxHeight: 'calc(100vh - 220px)' }}>
           <div className="space-y-6 pb-8">
             {/* Quick Stats */}
             <div className="grid grid-cols-3 gap-3">
@@ -213,7 +262,14 @@ function ToolkitDetailSheet({
                   <Tag className="h-3.5 w-3.5" />
                   <span className="text-xs font-medium">Kind</span>
                 </div>
-                {getKindBadge(toolkit.kind)}
+                {getKindBadge(effectiveKind)}
+              </div>
+              <div className="p-3 rounded-lg bg-muted/50">
+                <div className="flex items-center gap-2 text-muted-foreground mb-1">
+                  <Wrench className="h-3.5 w-3.5" />
+                  <span className="text-xs font-medium">Tools</span>
+                </div>
+                <Badge variant="outline" className="font-normal">{getToolsCount()}</Badge>
               </div>
               <div className="p-3 rounded-lg bg-muted/50">
                 <div className="flex items-center gap-2 text-muted-foreground mb-1">
@@ -221,15 +277,6 @@ function ToolkitDetailSheet({
                   <span className="text-xs font-medium">Status</span>
                 </div>
                 {getStatusBadge(toolkit.status)}
-              </div>
-              <div className="p-3 rounded-lg bg-muted/50">
-                <div className="flex items-center gap-2 text-muted-foreground mb-1">
-                  <Layers className="h-3.5 w-3.5" />
-                  <span className="text-xs font-medium">Version</span>
-                </div>
-                <Badge variant="outline">
-                  v{toolkit.versionLabel || toolkit.version || 1}
-                </Badge>
               </div>
             </div>
 
@@ -249,7 +296,7 @@ function ToolkitDetailSheet({
             <Separator />
 
             {/* Connection */}
-            {toolkit.connectionName && (
+            {(toolkit.connectionName || mcpConfig?.connections?.name) && (
               <>
                 <div className="space-y-3">
                   <h4 className="text-sm font-semibold flex items-center gap-2">
@@ -259,11 +306,14 @@ function ToolkitDetailSheet({
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <div className="flex items-center gap-2">
                       <Link2 className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm">{toolkit.connectionName}</span>
+                      <span className="text-sm font-mono text-xs">
+                        {(toolkit.connectionName || mcpConfig?.connections?.name || '').slice(0, 20)}...
+                      </span>
                     </div>
-                    {toolkit.connectionId && (
-                      <CopyButton text={toolkit.connectionId} label="Copy connection ID" />
-                    )}
+                    <CopyButton 
+                      text={toolkit.connectionId || mcpConfig?.connections?.name || ''} 
+                      label="Copy connection ID" 
+                    />
                   </div>
                 </div>
                 <Separator />
@@ -271,7 +321,7 @@ function ToolkitDetailSheet({
             )}
 
             {/* MCP Config */}
-            {toolkit.mcpConfig && (
+            {mcpConfig && (
               <>
                 <div className="space-y-3">
                   <h4 className="text-sm font-semibold flex items-center gap-2">
@@ -279,25 +329,60 @@ function ToolkitDetailSheet({
                     MCP Configuration
                   </h4>
                   <div className="space-y-2">
-                    {toolkit.mcpConfig.serverUrl && (
+                    {/* Source */}
+                    {mcpConfig.source && (
                       <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
-                        <span className="text-sm text-muted-foreground">Server URL</span>
-                        <div className="flex items-center gap-2">
-                          <code className="text-xs">{toolkit.mcpConfig.serverUrl}</code>
-                          <CopyButton text={toolkit.mcpConfig.serverUrl} />
+                        <span className="text-sm text-muted-foreground">Source</span>
+                        {getSourceBadge(mcpConfig.source)}
+                      </div>
+                    )}
+                    
+                    {/* Command */}
+                    {mcpConfig.command && (
+                      <div className="py-2 px-3 rounded-lg bg-muted/30">
+                        <div className="flex items-center justify-between mb-2">
+                          <div className="flex items-center gap-2">
+                            <Terminal className="h-4 w-4 text-muted-foreground" />
+                            <span className="text-sm text-muted-foreground">Command</span>
+                          </div>
+                          <CopyButton text={`${mcpConfig.command} ${mcpConfig.args?.join(' ') || ''}`} label="Copy command" />
+                        </div>
+                        <div className="bg-background rounded p-2 max-h-[120px] overflow-y-auto">
+                          <code className="text-xs break-all whitespace-pre-wrap">
+                            {mcpConfig.command} {mcpConfig.args?.join(' ')}
+                          </code>
                         </div>
                       </div>
                     )}
-                    {toolkit.mcpConfig.transport && (
+                    
+                    {/* Server URL */}
+                    {mcpConfig.serverUrl && (
                       <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
-                        <span className="text-sm text-muted-foreground">Transport</span>
-                        <Badge variant="outline">{toolkit.mcpConfig.transport}</Badge>
+                        <span className="text-sm text-muted-foreground">Server URL</span>
+                        <div className="flex items-center gap-2">
+                          <code className="text-xs truncate max-w-[200px]">{mcpConfig.serverUrl}</code>
+                          <CopyButton text={mcpConfig.serverUrl} />
+                        </div>
                       </div>
                     )}
-                    <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
-                      <span className="text-sm text-muted-foreground">Source</span>
-                      <Badge variant="outline">{toolkit.mcpConfig.source}</Badge>
-                    </div>
+                    
+                    {/* Transport */}
+                    {mcpConfig.transport && (
+                      <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                        <span className="text-sm text-muted-foreground">Transport</span>
+                        <Badge variant="outline" className="font-normal">{mcpConfig.transport}</Badge>
+                      </div>
+                    )}
+                    
+                    {/* Tool Filter */}
+                    {mcpConfig.tools && mcpConfig.tools.length > 0 && (
+                      <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                        <span className="text-sm text-muted-foreground">Tool Filter</span>
+                        <Badge variant="outline" className="font-normal">
+                          {mcpConfig.tools.includes('*') ? 'All Tools (*)' : mcpConfig.tools.join(', ')}
+                        </Badge>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <Separator />
@@ -309,27 +394,61 @@ function ToolkitDetailSheet({
               <h4 className="text-sm font-semibold flex items-center gap-2">
                 <Wrench className="h-4 w-4" />
                 Tools
-                <Badge variant="secondary" className="ml-auto">
-                  {toolkit.toolsCount || toolkit.tools?.length || 0}
+                <Badge variant="secondary" className="ml-auto font-normal">
+                  {getToolsCount()}
                 </Badge>
               </h4>
-              {toolkit.tools && toolkit.tools.length > 0 ? (
-                <div className="space-y-2">
-                  {toolkit.tools.map((tool, index) => (
-                    <div
-                      key={tool.id || tool.name || index}
-                      className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
-                        <span className="text-sm">{tool.displayName || tool.name}</span>
-                      </div>
+              {toolkit.tools && Array.isArray(toolkit.tools) && toolkit.tools.length > 0 ? (
+                <div className="space-y-2 max-h-[200px] overflow-y-auto">
+                  {isLoadingTools ? (
+                    <div className="flex items-center justify-center py-4">
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                      <span className="ml-2 text-sm text-muted-foreground">Loading tool names...</span>
                     </div>
-                  ))}
+                  ) : (
+                    toolkit.tools.map((tool, index) => {
+                      const isToolObject = typeof tool === 'object' && tool !== null;
+                      const toolId = isToolObject ? (tool as any).id : String(tool);
+                      
+                      // First check if it's an object with name, then look up from toolsMap
+                      const toolFromObject = isToolObject 
+                        ? ((tool as any).displayName || (tool as any).name) 
+                        : null;
+                      const toolFromMap = toolsMap.get(toolId);
+                      const toolName = toolFromObject || toolFromMap?.displayName || toolFromMap?.name;
+                      
+                      // Display name: use actual name if found, otherwise "Tool N"
+                      const displayName = toolName || `Tool ${index + 1}`;
+                      // Short ID for display (last 12 chars)
+                      const shortId = toolId.length > 12 ? toolId.slice(-12) : toolId;
+                      
+                      return (
+                        <div
+                          key={toolId || index}
+                          className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30"
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <Wrench className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
+                            <div className="flex flex-col min-w-0">
+                              <span className="text-sm truncate" title={toolName || toolId}>
+                                {displayName}
+                              </span>
+                              {!toolName && (
+                                <code className="text-[10px] text-muted-foreground truncate" title={toolId}>
+                                  ID: {shortId}
+                                </code>
+                              )}
+                            </div>
+                          </div>
+                          <CopyButton text={toolId} label="Copy tool ID" />
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground italic">
-                  {toolkit.toolsCount || 0} tools available
+                  {getToolsCount()} tools available
                 </p>
               )}
             </div>
@@ -350,32 +469,47 @@ function ToolkitDetailSheet({
                     <CopyButton text={toolkit.id} label="Copy ID" />
                   </div>
                 </div>
-                {toolkit.createdOn && (
+                {(toolkit.created_on || toolkit.createdOn) && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">Created</span>
                     <span className="text-xs">
-                      {new Date(toolkit.createdOn).toLocaleString()}
+                      {new Date(toolkit.created_on || toolkit.createdOn!).toLocaleString()}
                     </span>
                   </div>
                 )}
-                {toolkit.updatedAt && (
+                {(toolkit.updated_at || toolkit.updatedAt) && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">Updated</span>
                     <span className="text-xs">
-                      {new Date(toolkit.updatedAt).toLocaleString()}
+                      {new Date(toolkit.updated_at || toolkit.updatedAt!).toLocaleString()}
                     </span>
                   </div>
                 )}
-                {toolkit.createdBy && (
+                {(toolkit.created_by_username || toolkit.created_by || toolkit.createdBy) && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">Created By</span>
-                    <span className="text-xs">{toolkit.createdBy}</span>
+                    <div className="flex items-center gap-1">
+                      <User className="h-3 w-3 text-muted-foreground" />
+                      <span className="text-xs">{toolkit.created_by_username || toolkit.created_by || toolkit.createdBy}</span>
+                    </div>
                   </div>
                 )}
               </div>
             </div>
           </div>
         </ScrollArea>
+
+        {/* Action Footer */}
+        <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
+          <Button 
+            variant="destructive" 
+            className="ml-auto"
+            onClick={() => onDelete(toolkit)}
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Delete Toolkit
+          </Button>
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   );
@@ -395,6 +529,9 @@ export default function ToolkitsPage() {
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [selectedToolkit, setSelectedToolkit] = useState<ExtendedToolkit | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [toolkitToDelete, setToolkitToDelete] = useState<ExtendedToolkit | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Use cached toolkits data from dashboard store
   const {
@@ -404,65 +541,147 @@ export default function ToolkitsPage() {
     refetch,
   } = useCachedToolkits();
 
+  // Use cached tools data to build a map of tool ID -> tool info
+  const {
+    data: tools,
+    isLoading: isLoadingTools,
+  } = useCachedTools();
+
+  // Build a map of tool ID to tool name for quick lookup
+  const toolsMap = useMemo(() => {
+    const map = new Map<string, { name: string; displayName?: string }>();
+    if (tools && Array.isArray(tools)) {
+      for (const tool of tools as Tool[]) {
+        if (tool.id) {
+          map.set(tool.id, { 
+            name: tool.name, 
+            displayName: tool.display_name || tool.displayName 
+          });
+        }
+      }
+    }
+    return map;
+  }, [tools]);
+
   // Filter toolkits based on search and status
-  const filteredToolkits = ((toolkits || []) as ExtendedToolkit[]).filter((toolkit) => {
-    const matchesSearch =
-      !searchQuery ||
-      toolkit.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      toolkit.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      toolkit.description?.toLowerCase().includes(searchQuery.toLowerCase());
+  const filteredToolkits = useMemo(() => {
+    return ((toolkits || []) as ExtendedToolkit[]).filter((toolkit) => {
+      const matchesSearch =
+        !searchQuery ||
+        toolkit.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        toolkit.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        toolkit.description?.toLowerCase().includes(searchQuery.toLowerCase());
 
-    const matchesStatus =
-      statusFilter === "all" || toolkit.status === statusFilter;
+      const matchesStatus =
+        statusFilter === "all" || toolkit.status === statusFilter;
 
-    const matchesKind =
-      kindFilter === "all" || toolkit.kind === kindFilter;
+      const matchesKind =
+        kindFilter === "all" || toolkit.kind === kindFilter;
 
-    return matchesSearch && matchesStatus && matchesKind;
-  });
+      return matchesSearch && matchesStatus && matchesKind;
+    });
+  }, [toolkits, searchQuery, statusFilter, kindFilter]);
+
+  // Handler functions
+  const handleViewDetails = useCallback((toolkit: ExtendedToolkit) => {
+    setSelectedToolkit(toolkit);
+    setDetailsOpen(true);
+  }, []);
+
+  const handleDeleteClick = useCallback((toolkit: ExtendedToolkit) => {
+    setToolkitToDelete(toolkit);
+    setDeleteDialogOpen(true);
+    setDetailsOpen(false);
+  }, []);
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!toolkitToDelete || !activeEnv || !activeEnv.apiKey) return;
+
+    setIsDeleting(true);
+    try {
+      const response = await fetch(`/api/orchestrate/toolkits/${toolkitToDelete.id}`, {
+        method: "DELETE",
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+        } as HeadersInit,
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        toast.success(`Toolkit "${toolkitToDelete.displayName || toolkitToDelete.name}" deleted successfully`);
+        invalidateToolkitsCache();
+        refetch();
+      } else {
+        toast.error(result.error || "Failed to delete toolkit");
+      }
+    } catch (error) {
+      toast.error("Failed to delete toolkit");
+      console.error("Delete error:", error);
+    } finally {
+      setIsDeleting(false);
+      setDeleteDialogOpen(false);
+      setToolkitToDelete(null);
+    }
+  }, [toolkitToDelete, activeEnv, refetch]);
 
   const getStatusBadge = (status?: string) => {
     switch (status) {
       case "live":
         return (
-          <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5 animate-pulse" />
+          <Badge variant="default" className="font-normal">
+            <span className="w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5" />
             Live
           </Badge>
         );
       case "draft":
+      default:
         return (
-          <Badge variant="secondary">
+          <Badge variant="secondary" className="font-normal">
             <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
             Draft
           </Badge>
         );
-      default:
-        return (
-          <Badge variant="secondary">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5" />
-            Draft
-          </Badge>
-        );
     }
   };
 
-  const getKindBadge = (kind?: string) => {
-    switch (kind) {
+  const getKindBadge = (kind?: string, toolkit?: ExtendedToolkit) => {
+    // Determine effective kind - if has mcp config, it's MCP type
+    const mcpConfig = toolkit?.mcp || toolkit?.mcpConfig;
+    const effectiveKind = kind || (mcpConfig ? 'mcp' : 'custom');
+    
+    switch (effectiveKind) {
       case "mcp":
-        return <Badge className="bg-green-500/10 text-green-500 border-green-500/20">MCP</Badge>;
+        return <Badge variant="secondary" className="font-normal">MCP</Badge>;
       case "openapi":
-        return <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20">OpenAPI</Badge>;
+        return <Badge variant="secondary" className="font-normal">OpenAPI</Badge>;
       case "langflow":
-        return <Badge className="bg-purple-500/10 text-purple-500 border-purple-500/20">Langflow</Badge>;
+        return <Badge variant="secondary" className="font-normal">Langflow</Badge>;
       default:
-        return <Badge variant="outline">{kind || "Custom"}</Badge>;
+        return <Badge variant="outline" className="font-normal">{effectiveKind || "Custom"}</Badge>;
     }
   };
 
-  const handleViewDetails = (toolkit: ExtendedToolkit) => {
-    setSelectedToolkit(toolkit);
-    setDetailsOpen(true);
+  const getSourceBadge = (source?: string) => {
+    switch (source) {
+      case "public-registry":
+        return <Badge variant="outline" className="text-xs font-normal"><Globe className="h-3 w-3 mr-1" />Registry</Badge>;
+      case "url":
+        return <Badge variant="outline" className="text-xs font-normal"><Link2 className="h-3 w-3 mr-1" />URL</Badge>;
+      case "files":
+        return <Badge variant="outline" className="text-xs font-normal"><FileCode className="h-3 w-3 mr-1" />Files</Badge>;
+      default:
+        return null;
+    }
+  };
+
+  // Get tools count helper
+  const getToolsCount = (toolkit: ExtendedToolkit) => {
+    if (toolkit.toolsCount) return toolkit.toolsCount;
+    if (!toolkit.tools) return 0;
+    if (Array.isArray(toolkit.tools)) return toolkit.tools.length;
+    return 0;
   };
 
   if (!activeEnv?.apiKey) {
@@ -683,26 +902,41 @@ export default function ToolkitsPage() {
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      {getKindBadge(toolkit.kind)}
+                      {getKindBadge(toolkit.kind, toolkit)}
+                      {/* Show MCP Source */}
+                      {(toolkit.mcp?.source || toolkit.mcpConfig?.source) && 
+                        getSourceBadge(toolkit.mcp?.source || toolkit.mcpConfig?.source)
+                      }
                     </div>
                     {getStatusBadge(toolkit.status)}
                   </div>
 
+                  {/* MCP Command Preview */}
+                  {(toolkit.mcp?.command || toolkit.mcpConfig?.command) && (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Terminal className="h-3.5 w-3.5 flex-shrink-0" />
+                      <code className="truncate">
+                        {toolkit.mcp?.command || toolkit.mcpConfig?.command}
+                      </code>
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Wrench className="h-4 w-4" />
-                    <span>{toolkit.toolsCount || toolkit.tools?.length || 0} tools</span>
+                    <span>{getToolsCount(toolkit)} tools</span>
                   </div>
 
-                  {/* Tool Preview */}
-                  {toolkit.tools && toolkit.tools.length > 0 && (
+                  {/* Tool Preview - only for non-string tools */}
+                  {toolkit.tools && Array.isArray(toolkit.tools) && toolkit.tools.length > 0 && 
+                   typeof toolkit.tools[0] === 'object' && (
                     <div className="flex flex-wrap gap-1">
-                      {toolkit.tools.slice(0, 3).map((tool, index) => (
-                        <Badge key={`${toolkit.name}-tool-${index}`} variant="outline" className="text-xs">
+                      {(toolkit.tools as any[]).slice(0, 3).map((tool, index) => (
+                        <Badge key={`${toolkit.name}-tool-${index}`} variant="outline" className="text-xs font-normal">
                           {tool.displayName || tool.name}
                         </Badge>
                       ))}
                       {toolkit.tools.length > 3 && (
-                        <Badge variant="outline" className="text-xs">
+                        <Badge variant="outline" className="text-xs font-normal">
                           +{toolkit.tools.length - 3} more
                         </Badge>
                       )}
@@ -713,15 +947,24 @@ export default function ToolkitsPage() {
                     <TooltipProvider>
                       <Tooltip>
                         <TooltipTrigger>
-                          Updated {formatRelativeTime(toolkit.updatedAt)}
+                          Updated {formatRelativeTime(toolkit.updated_at || toolkit.updatedAt)}
                         </TooltipTrigger>
                         <TooltipContent>
-                          {toolkit.updatedAt
-                            ? new Date(toolkit.updatedAt).toLocaleString()
+                          {(toolkit.updated_at || toolkit.updatedAt)
+                            ? new Date(toolkit.updated_at || toolkit.updatedAt!).toLocaleString()
                             : "Unknown"}
                         </TooltipContent>
                       </Tooltip>
                     </TooltipProvider>
+                    {/* Created By */}
+                    {(toolkit.created_by_username || toolkit.createdBy) && (
+                      <div className="flex items-center gap-1">
+                        <User className="h-3 w-3" />
+                        <span className="truncate max-w-[100px]">
+                          {toolkit.created_by_username || toolkit.createdBy}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -735,7 +978,40 @@ export default function ToolkitsPage() {
         toolkit={selectedToolkit}
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
+        onDelete={handleDeleteClick}
+        toolsMap={toolsMap}
+        isLoadingTools={isLoadingTools}
       />
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Toolkit</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete &quot;{toolkitToDelete?.displayName || toolkitToDelete?.name}&quot;?
+              This will also remove all tools in this toolkit. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                "Delete"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

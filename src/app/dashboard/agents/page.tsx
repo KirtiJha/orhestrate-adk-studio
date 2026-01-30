@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import {
   Bot,
   Plus,
@@ -26,6 +26,17 @@ import {
   FileText,
   Zap,
   Sparkles,
+  Upload,
+  Rocket,
+  CircleOff,
+  FileUp,
+  BookOpen,
+  MessageSquare,
+  EyeOff,
+  Lock,
+  Unlock,
+  Globe,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -65,7 +76,26 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  SheetFooter,
 } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Tooltip,
   TooltipContent,
@@ -79,9 +109,12 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
-import { useCachedAgents, useCachedTools } from "@/lib/hooks/use-dashboard-data";
-import type { Agent, AgentTool, Tool } from "@/types/orchestrate";
+import { useCachedAgents, useCachedTools, invalidateAgentsCache } from "@/lib/hooks/use-dashboard-data";
+import type { Agent, AgentTool, Tool, KnowledgeBase } from "@/types/orchestrate";
 
 // Extended agent type to handle various API response fields
 interface ExtendedAgent extends Agent {
@@ -96,6 +129,40 @@ interface ExtendedAgent extends Agent {
     knowledge_bases?: string[];
   };
   environment?: string;
+  // Additional API fields
+  tenant_id?: string;
+  created_by?: string;
+  updated_by?: string;
+  created_on?: string;
+  updated_at?: string;
+  hidden?: boolean;
+  knowledge_base?: string[];
+  environments?: Array<{
+    id?: string;
+    name?: string;
+    current_version?: number | null;
+    voice?: string | null;
+    enable_wxg_integration?: string;
+  }>;
+  chat_with_docs?: {
+    enabled?: boolean;
+    supports_full_document?: boolean;
+    query_rewrite?: { enabled?: boolean };
+    generation?: { enabled?: boolean };
+  };
+  context_access_enabled?: boolean;
+  hide_reasoning?: boolean;
+  restrictions?: string;
+  guidelines?: string[];
+  tags?: string[] | null;
+  additional_properties?: {
+    icon?: string | null;
+    starter_prompts?: string[] | null;
+    welcome_content?: {
+      welcome_message?: string;
+      description?: string;
+    };
+  };
 }
 
 function formatRelativeTime(dateString?: string): string {
@@ -152,19 +219,214 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
+// ============================================================================
+// Import Agent Dialog
+// ============================================================================
+
+interface ImportAgentDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSuccess: () => void;
+  activeEnv: { name: string; url: string; apiKey?: string };
+}
+
+function ImportAgentDialog({ open, onOpenChange, onSuccess, activeEnv }: ImportAgentDialogProps) {
+  const [content, setContent] = useState("");
+  const [filename, setFilename] = useState("");
+  const [isImporting, setIsImporting] = useState(false);
+
+  const handleFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    setFilename(file.name);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target?.result as string;
+      setContent(text);
+    };
+    reader.readAsText(file);
+  }, []);
+
+  const handleImport = async () => {
+    if (!content.trim()) {
+      toast.error("Please provide agent definition content");
+      return;
+    }
+
+    if (!activeEnv.apiKey) {
+      toast.error("API key is required");
+      return;
+    }
+
+    setIsImporting(true);
+    try {
+      const response = await fetch("/api/orchestrate/agents/import", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+        } as HeadersInit,
+        body: JSON.stringify({
+          content,
+          filename,
+          format: "auto",
+        }),
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        toast.success(result.message || "Agent imported successfully");
+        setContent("");
+        setFilename("");
+        onOpenChange(false);
+        onSuccess();
+      } else {
+        toast.error(result.error || "Failed to import agent");
+      }
+    } catch (error) {
+      toast.error("Failed to import agent");
+      console.error("Import error:", error);
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const sampleYaml = `spec_version: v1
+kind: native
+name: my_agent
+description: A helpful assistant agent
+llm: llama-3-3-70b-instruct
+style: default
+instructions: |
+  You are a helpful assistant.
+  Be concise and accurate.
+tools: []
+collaborators: []`;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Upload className="h-5 w-5" />
+            Import Agent
+          </DialogTitle>
+          <DialogDescription>
+            Import an agent from a YAML or JSON definition file
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex-1 overflow-y-auto space-y-4 py-4">
+          {/* File Upload */}
+          <div className="space-y-2">
+            <Label htmlFor="file-upload">Upload File</Label>
+            <div className="flex items-center gap-2">
+              <input
+                id="file-upload"
+                type="file"
+                accept=".yaml,.yml,.json"
+                onChange={handleFileUpload}
+                className="flex-1 text-sm file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-primary file:text-primary-foreground hover:file:bg-primary/90"
+              />
+              {filename && (
+                <Badge variant="secondary">
+                  <FileUp className="h-3 w-3 mr-1" />
+                  {filename}
+                </Badge>
+              )}
+            </div>
+          </div>
+
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-background px-2 text-muted-foreground">
+                Or paste content
+              </span>
+            </div>
+          </div>
+
+          {/* Content Textarea */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="content">Agent Definition (YAML/JSON)</Label>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setContent(sampleYaml)}
+              >
+                Load Sample
+              </Button>
+            </div>
+            <Textarea
+              id="content"
+              placeholder="Paste your agent YAML or JSON here..."
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              className="min-h-[300px] font-mono text-sm"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={handleImport} disabled={isImporting || !content.trim()}>
+            {isImporting ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Importing...
+              </>
+            ) : (
+              <>
+                <Upload className="mr-2 h-4 w-4" />
+                Import Agent
+              </>
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ============================================================================
+// Agent Detail Sheet with Actions
+// ============================================================================
+
+interface AgentDetailSheetProps {
+  agent: ExtendedAgent | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  toolsMapById: Map<string, Tool>;
+  toolsMapByName: Map<string, Tool>;
+  knowledgeBasesMap: Map<string, KnowledgeBase>;
+  isLoadingKnowledgeBases?: boolean;
+  onDelete: (agent: ExtendedAgent) => void;
+  onDeploy: (agent: ExtendedAgent) => void;
+  onUndeploy: (agent: ExtendedAgent) => void;
+  isDeploying: boolean;
+}
+
 function AgentDetailSheet({
   agent,
   open,
   onOpenChange,
   toolsMapById,
   toolsMapByName,
-}: {
-  agent: ExtendedAgent | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  toolsMapById: Map<string, Tool>;
-  toolsMapByName: Map<string, Tool>;
-}) {
+  knowledgeBasesMap,
+  isLoadingKnowledgeBases,
+  onDelete,
+  onDeploy,
+  onUndeploy,
+  isDeploying,
+}: AgentDetailSheetProps) {
   const [instructionsExpanded, setInstructionsExpanded] = useState(false);
 
   if (!agent) return null;
@@ -239,7 +501,7 @@ function AgentDetailSheet({
           </div>
         </SheetHeader>
 
-        <ScrollArea className="flex-1 -mx-6 px-6 mt-2">
+        <ScrollArea className="flex-1 -mx-6 px-6 mt-2" style={{ maxHeight: 'calc(100vh - 220px)' }}>
           <div className="space-y-6 pb-8">
             {/* Quick Stats */}
             <div className="grid grid-cols-3 gap-3">
@@ -457,9 +719,11 @@ function AgentDetailSheet({
                   </CollapsibleTrigger>
                   <CollapsibleContent className="pt-3">
                     <div className="relative">
-                      <pre className="text-xs bg-muted/50 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap max-h-[200px] overflow-y-auto">
-                        {agent.instructions}
-                      </pre>
+                      <div className="bg-muted/50 p-3 rounded-lg max-h-[200px] overflow-y-auto">
+                        <pre className="text-xs whitespace-pre-wrap break-words">
+                          {agent.instructions}
+                        </pre>
+                      </div>
                       <div className="absolute top-2 right-2">
                         <CopyButton text={agent.instructions} label="Copy instructions" />
                       </div>
@@ -468,6 +732,154 @@ function AgentDetailSheet({
                 </Collapsible>
               </>
             )}
+
+            <Separator />
+
+            {/* Chat with Docs / Knowledge Configuration */}
+            {(agent.chat_with_docs?.enabled || (agent.knowledge_base && agent.knowledge_base.length > 0)) && (
+              <>
+                <div className="space-y-3">
+                  <h4 className="text-sm font-semibold flex items-center gap-2">
+                    <BookOpen className="h-4 w-4" />
+                    Knowledge & Chat Configuration
+                  </h4>
+                  <div className="space-y-2">
+                    {agent.chat_with_docs?.enabled && (
+                      <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                        <span className="text-sm text-muted-foreground">Chat with Docs</span>
+                        <Badge variant="outline" className="font-normal text-green-600 dark:text-green-400">
+                          <MessageSquare className="h-3 w-3 mr-1" />
+                          Enabled
+                        </Badge>
+                      </div>
+                    )}
+                    {agent.chat_with_docs?.supports_full_document && (
+                      <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                        <span className="text-sm text-muted-foreground">Full Document Support</span>
+                        <Badge variant="outline" className="font-normal">Yes</Badge>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                
+                {/* Knowledge Bases List */}
+                {agent.knowledge_base && agent.knowledge_base.length > 0 && (
+                  <div className="space-y-3">
+                    <h4 className="text-sm font-semibold flex items-center gap-2">
+                      <BookOpen className="h-4 w-4" />
+                      Knowledge Bases
+                      {isLoadingKnowledgeBases && (
+                        <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+                      )}
+                      <Badge variant="secondary" className="ml-auto font-normal">{agent.knowledge_base.length}</Badge>
+                    </h4>
+                    <div className="space-y-2 max-h-[150px] overflow-y-auto">
+                      {agent.knowledge_base.map((kbId, index) => {
+                        const kbInfo = knowledgeBasesMap.get(kbId);
+                        const displayName = kbInfo?.displayName || kbInfo?.name || kbId;
+                        const isIdOnly = !kbInfo && !isLoadingKnowledgeBases;
+                        
+                        return (
+                          <div
+                            key={kbId || index}
+                            className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30"
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <BookOpen className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
+                              <div className="flex flex-col min-w-0">
+                                <span className="text-sm truncate font-medium" title={displayName}>
+                                  {displayName.length > 35 ? `${displayName.slice(0, 15)}...${displayName.slice(-10)}` : displayName}
+                                </span>
+                                {!isIdOnly && kbInfo?.description && (
+                                  <span className="text-xs text-muted-foreground truncate" title={kbInfo.description}>
+                                    {kbInfo.description.length > 40 ? `${kbInfo.description.slice(0, 40)}...` : kbInfo.description}
+                                  </span>
+                                )}
+                                {isIdOnly && (
+                                  <span className="text-xs text-muted-foreground/70 italic">ID: {kbId.slice(0, 8)}...</span>
+                                )}
+                                {isLoadingKnowledgeBases && !kbInfo && (
+                                  <span className="text-xs text-muted-foreground/70 italic">Loading...</span>
+                                )}
+                              </div>
+                            </div>
+                            <CopyButton text={kbId} label="Copy KB ID" />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <Separator />
+              </>
+            )}
+
+            {/* Welcome Content */}
+            {agent.additional_properties?.welcome_content?.welcome_message && (
+              <>
+                <div className="space-y-3">
+                  <h4 className="text-sm font-semibold flex items-center gap-2">
+                    <MessageSquare className="h-4 w-4" />
+                    Welcome Content
+                  </h4>
+                  <div className="py-2 px-3 rounded-lg bg-muted/30">
+                    <p className="text-sm">{agent.additional_properties.welcome_content.welcome_message}</p>
+                    {agent.additional_properties.welcome_content.description && (
+                      <p className="text-xs text-muted-foreground mt-1 italic">
+                        {agent.additional_properties.welcome_content.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <Separator />
+              </>
+            )}
+
+            {/* Agent Settings */}
+            <div className="space-y-3">
+              <h4 className="text-sm font-semibold flex items-center gap-2">
+                <Settings2 className="h-4 w-4" />
+                Agent Settings
+              </h4>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                  <span className="text-xs text-muted-foreground">Context Access</span>
+                  {agent.context_access_enabled ? (
+                    <Badge variant="outline" className="font-normal text-[10px]">
+                      <Globe className="h-3 w-3 mr-1" />On
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="font-normal text-[10px] text-muted-foreground">Off</Badge>
+                  )}
+                </div>
+                <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                  <span className="text-xs text-muted-foreground">Hide Reasoning</span>
+                  {agent.hide_reasoning ? (
+                    <Badge variant="outline" className="font-normal text-[10px]">
+                      <EyeOff className="h-3 w-3 mr-1" />Yes
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="font-normal text-[10px] text-muted-foreground">No</Badge>
+                  )}
+                </div>
+                <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                  <span className="text-xs text-muted-foreground">Restrictions</span>
+                  <Badge variant="outline" className="font-normal text-[10px] capitalize">
+                    {agent.restrictions === 'editable' ? (
+                      <><Unlock className="h-3 w-3 mr-1" />Editable</>
+                    ) : (
+                      <><Lock className="h-3 w-3 mr-1" />{agent.restrictions || 'None'}</>
+                    )}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                  <span className="text-xs text-muted-foreground">Hidden</span>
+                  <Badge variant="outline" className="font-normal text-[10px] text-muted-foreground">
+                    {agent.hidden ? 'Yes' : 'No'}
+                  </Badge>
+                </div>
+              </div>
+            </div>
 
             <Separator />
 
@@ -485,26 +897,101 @@ function AgentDetailSheet({
                     <CopyButton text={agent.id} label="Copy ID" />
                   </div>
                 </div>
-                {agent.createdOn && (
+                {(agent.created_on || agent.createdOn) && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">Created</span>
                     <span className="text-xs">
-                      {new Date(agent.createdOn).toLocaleString()}
+                      {new Date(agent.created_on || agent.createdOn!).toLocaleString()}
                     </span>
                   </div>
                 )}
-                {agent.updatedAt && (
+                {(agent.updated_at || agent.updatedAt) && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">Updated</span>
                     <span className="text-xs">
-                      {new Date(agent.updatedAt).toLocaleString()}
+                      {new Date(agent.updated_at || agent.updatedAt!).toLocaleString()}
                     </span>
+                  </div>
+                )}
+                {(agent.created_by || agent.createdBy) && (
+                  <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                    <span className="text-muted-foreground">Created By</span>
+                    <div className="flex items-center gap-1">
+                      <User className="h-3 w-3 text-muted-foreground" />
+                      <span className="text-xs">{agent.created_by || agent.createdBy}</span>
+                    </div>
+                  </div>
+                )}
+                {(agent.updated_by || agent.updatedBy) && (
+                  <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                    <span className="text-muted-foreground">Updated By</span>
+                    <div className="flex items-center gap-1">
+                      <User className="h-3 w-3 text-muted-foreground" />
+                      <span className="text-xs">{agent.updated_by || agent.updatedBy}</span>
+                    </div>
+                  </div>
+                )}
+                {/* Environment Info */}
+                {agent.environments && agent.environments.length > 0 && (
+                  <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                    <span className="text-muted-foreground">Environments</span>
+                    <div className="flex gap-1">
+                      {agent.environments.map((env, idx) => (
+                        <Badge key={idx} variant="outline" className="text-[10px] capitalize">
+                          {env.name}
+                        </Badge>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
             </div>
           </div>
         </ScrollArea>
+
+        {/* Action Footer */}
+        <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
+          {(!agent.kind || agent.kind === 'native') && (
+            <>
+              {agent.status === 'live' ? (
+                <Button 
+                  variant="outline" 
+                  className="flex-1"
+                  onClick={() => onUndeploy(agent)}
+                  disabled={isDeploying}
+                >
+                  {isDeploying ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <CircleOff className="mr-2 h-4 w-4" />
+                  )}
+                  Undeploy
+                </Button>
+              ) : (
+                <Button 
+                  variant="outline" 
+                  className="flex-1"
+                  onClick={() => onDeploy(agent)}
+                  disabled={isDeploying}
+                >
+                  {isDeploying ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Rocket className="mr-2 h-4 w-4" />
+                  )}
+                  Deploy to Live
+                </Button>
+              )}
+            </>
+          )}
+          <Button 
+            variant="destructive" 
+            onClick={() => onDelete(agent)}
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Delete
+          </Button>
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   );
@@ -524,6 +1011,11 @@ export default function AgentsPage() {
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [selectedAgent, setSelectedAgent] = useState<ExtendedAgent | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [agentToDelete, setAgentToDelete] = useState<ExtendedAgent | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isDeploying, setIsDeploying] = useState(false);
 
   // Use cached agents data from dashboard store
   const {
@@ -536,37 +1028,201 @@ export default function AgentsPage() {
   // Use cached tools data to create a lookup map for tool names
   const { data: tools } = useCachedTools();
   
-  // Create maps for tool lookup by various IDs
-  const toolsMapById = new Map<string, Tool>();
-  const toolsMapByName = new Map<string, Tool>();
-  if (tools) {
-    tools.forEach((tool: Tool) => {
-      toolsMapById.set(tool.id, tool);
-      // Also map by name for fallback lookup
-      if (tool.name) {
-        toolsMapByName.set(tool.name.toLowerCase(), tool);
+  // Create maps for tool lookup by various IDs using useMemo
+  const toolsMapById = useMemo(() => {
+    const map = new Map<string, Tool>();
+    if (tools) {
+      tools.forEach((tool: Tool) => {
+        map.set(tool.id, tool);
+      });
+    }
+    return map;
+  }, [tools]);
+
+  const toolsMapByName = useMemo(() => {
+    const map = new Map<string, Tool>();
+    if (tools) {
+      tools.forEach((tool: Tool) => {
+        if (tool.name) {
+          map.set(tool.name.toLowerCase(), tool);
+        }
+      });
+    }
+    return map;
+  }, [tools]);
+
+  // Knowledge bases state and fetching
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
+  const [isLoadingKBs, setIsLoadingKBs] = useState(false);
+
+  // Fetch knowledge bases for lookup
+  useEffect(() => {
+    const fetchKnowledgeBases = async () => {
+      if (!activeEnv?.apiKey) return;
+      
+      setIsLoadingKBs(true);
+      try {
+        const response = await fetch('/api/orchestrate/knowledge-bases', {
+          headers: {
+            'Content-Type': 'application/json',
+            'x-orchestrate-endpoint': activeEnv.url,
+            'x-orchestrate-apikey': activeEnv.apiKey,
+            'x-orchestrate-deployment': activeEnv.type || 'local',
+          },
+        });
+        const data = await response.json();
+        if (response.ok && data.success) {
+          setKnowledgeBases(data.data || []);
+        }
+      } catch (error) {
+        console.error('Failed to fetch knowledge bases:', error);
+      } finally {
+        setIsLoadingKBs(false);
       }
+    };
+
+    fetchKnowledgeBases();
+  }, [activeEnv?.apiKey, activeEnv?.url, activeEnv?.type]);
+
+  // Create a map for knowledge base lookup by ID
+  const knowledgeBasesMap = useMemo(() => {
+    const map = new Map<string, KnowledgeBase>();
+    knowledgeBases.forEach((kb) => {
+      map.set(kb.id, kb);
     });
-  }
+    return map;
+  }, [knowledgeBases]);
 
   // Filter agents
-  const filteredAgents = ((agents || []) as ExtendedAgent[]).filter((agent) => {
-    const matchesSearch =
-      !searchQuery ||
-      agent.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      agent.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      agent.description?.toLowerCase().includes(searchQuery.toLowerCase());
+  const filteredAgents = useMemo(() => {
+    return ((agents || []) as ExtendedAgent[]).filter((agent) => {
+      const matchesSearch =
+        !searchQuery ||
+        agent.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        agent.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        agent.description?.toLowerCase().includes(searchQuery.toLowerCase());
 
-    const effectiveStatus = agent.status || 'draft';
-    const matchesStatus =
-      statusFilter === "all" || effectiveStatus === statusFilter;
+      const effectiveStatus = agent.status || 'draft';
+      const matchesStatus =
+        statusFilter === "all" || effectiveStatus === statusFilter;
 
-    const effectiveKind = agent.kind || 'native';
-    const matchesKind =
-      kindFilter === "all" || effectiveKind === kindFilter;
+      const effectiveKind = agent.kind || 'native';
+      const matchesKind =
+        kindFilter === "all" || effectiveKind === kindFilter;
 
-    return matchesSearch && matchesStatus && matchesKind;
-  });
+      return matchesSearch && matchesStatus && matchesKind;
+    });
+  }, [agents, searchQuery, statusFilter, kindFilter]);
+
+  // Handler functions
+  const handleViewDetails = useCallback((agent: ExtendedAgent) => {
+    setSelectedAgent(agent);
+    setDetailsOpen(true);
+  }, []);
+
+  const handleDeleteClick = useCallback((agent: ExtendedAgent) => {
+    setAgentToDelete(agent);
+    setDeleteDialogOpen(true);
+    setDetailsOpen(false);
+  }, []);
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!agentToDelete || !activeEnv || !activeEnv.apiKey) return;
+
+    setIsDeleting(true);
+    try {
+      const response = await fetch(`/api/orchestrate/agents/${agentToDelete.id}`, {
+        method: "DELETE",
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+        } as HeadersInit,
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        toast.success(`Agent "${agentToDelete.displayName || agentToDelete.name}" deleted successfully`);
+        invalidateAgentsCache();
+        refetch();
+      } else {
+        toast.error(result.error || "Failed to delete agent");
+      }
+    } catch (error) {
+      toast.error("Failed to delete agent");
+      console.error("Delete error:", error);
+    } finally {
+      setIsDeleting(false);
+      setDeleteDialogOpen(false);
+      setAgentToDelete(null);
+    }
+  }, [agentToDelete, activeEnv, refetch]);
+
+  const handleDeploy = useCallback(async (agent: ExtendedAgent) => {
+    if (!activeEnv || !activeEnv.apiKey) return;
+
+    setIsDeploying(true);
+    try {
+      const response = await fetch(`/api/orchestrate/agents/${agent.id}/deploy`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+        } as HeadersInit,
+        body: JSON.stringify({ action: "deploy" }),
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        toast.success(`Agent "${agent.displayName || agent.name}" deployed to live environment`);
+        invalidateAgentsCache();
+        refetch();
+        setDetailsOpen(false);
+      } else {
+        toast.error(result.error || "Failed to deploy agent");
+      }
+    } catch (error) {
+      toast.error("Failed to deploy agent. This feature may not be available on Developer Edition.");
+      console.error("Deploy error:", error);
+    } finally {
+      setIsDeploying(false);
+    }
+  }, [activeEnv, refetch]);
+
+  const handleUndeploy = useCallback(async (agent: ExtendedAgent) => {
+    if (!activeEnv || !activeEnv.apiKey) return;
+
+    setIsDeploying(true);
+    try {
+      const response = await fetch(`/api/orchestrate/agents/${agent.id}/deploy`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+        } as HeadersInit,
+        body: JSON.stringify({ action: "undeploy" }),
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        toast.success(`Agent "${agent.displayName || agent.name}" undeployed from live environment`);
+        invalidateAgentsCache();
+        refetch();
+        setDetailsOpen(false);
+      } else {
+        toast.error(result.error || "Failed to undeploy agent");
+      }
+    } catch (error) {
+      toast.error("Failed to undeploy agent");
+      console.error("Undeploy error:", error);
+    } finally {
+      setIsDeploying(false);
+    }
+  }, [activeEnv, refetch]);
 
   // Helper to get kind badge in table
   const getKindBadgeCompact = (kind?: string) => {
@@ -617,11 +1273,6 @@ export default function AgentsPage() {
     }
   };
 
-  const handleViewDetails = (agent: ExtendedAgent) => {
-    setSelectedAgent(agent);
-    setDetailsOpen(true);
-  };
-
   if (!activeEnv?.apiKey) {
     return (
       <div className="space-y-6">
@@ -668,11 +1319,9 @@ export default function AgentsPage() {
               className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
             />
           </Button>
-          <Button asChild>
-            <a href="/dashboard/repositories">
-              <Plus className="mr-2 h-4 w-4" />
-              Import Agent
-            </a>
+          <Button onClick={() => setImportOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Import Agent
           </Button>
         </div>
       </div>
@@ -695,6 +1344,12 @@ export default function AgentsPage() {
               </code>
               <code className="text-sm bg-muted p-2 rounded block">
                 orchestrate agents import -f ./agent.yaml
+              </code>
+              <code className="text-sm bg-muted p-2 rounded block">
+                orchestrate agents deploy -n agent_name
+              </code>
+              <code className="text-sm bg-muted p-2 rounded block">
+                orchestrate agents remove -n agent_name -k native
               </code>
             </CardContent>
           </CollapsibleContent>
@@ -777,22 +1432,23 @@ export default function AgentsPage() {
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <Table>
+            <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Kind</TableHead>
-                  <TableHead>LLM</TableHead>
-                  <TableHead>Tools</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Updated</TableHead>
-                  <TableHead className="w-[50px]"></TableHead>
+                  <TableHead className="w-[22%]">Name</TableHead>
+                  <TableHead className="w-[12%]">LLM</TableHead>
+                  <TableHead className="w-[7%]">Tools</TableHead>
+                  <TableHead className="w-[6%]">KB</TableHead>
+                  <TableHead className="w-[14%]">Features</TableHead>
+                  <TableHead className="w-[10%]">Status</TableHead>
+                  <TableHead className="w-[10%]">Updated</TableHead>
+                  <TableHead className="w-[5%]"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredAgents.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-8">
+                    <TableCell colSpan={8} className="text-center py-8">
                       <p className="text-muted-foreground">
                         {agents?.length === 0
                           ? "No agents found in this instance"
@@ -809,7 +1465,7 @@ export default function AgentsPage() {
                     >
                       <TableCell>
                         <div className="flex items-center gap-3">
-                          <div className="p-1.5 rounded-md bg-primary/10">
+                          <div className="p-1.5 rounded-md bg-primary/10 flex-shrink-0">
                             <Bot className="h-4 w-4 text-primary" />
                           </div>
                           <div className="min-w-0">
@@ -817,44 +1473,100 @@ export default function AgentsPage() {
                               {agent.displayName || agent.name}
                             </p>
                             {agent.description && (
-                              <p className="text-xs text-muted-foreground truncate max-w-[250px]">
+                              <p className="text-xs text-muted-foreground truncate">
                                 {agent.description}
                               </p>
                             )}
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>
-                        {getKindBadgeCompact(agent.kind)}
-                      </TableCell>
-                      <TableCell>
+                      <TableCell className="overflow-hidden">
                         <TooltipProvider>
                           <Tooltip>
-                            <TooltipTrigger>
-                              <Badge variant="secondary" className="font-mono text-xs max-w-[120px] truncate">
-                                <Brain className="h-3 w-3 mr-1 flex-shrink-0" />
-                                {(agent.llm || agent.llmConfig?.model || 'llama-3-3-70b')?.split('-').slice(-3).join('-')}
+                            <TooltipTrigger className="block w-full">
+                              <Badge variant="secondary" className="font-mono text-[10px] inline-block max-w-[100px] truncate">
+                                {(() => {
+                                  const model = agent.llm || agent.llmConfig?.model || '';
+                                  // Extract model name from path like "virtual-model/openai/gpt-4.1-nano"
+                                  const parts = model.split('/');
+                                  const modelName = parts[parts.length - 1] || 'default';
+                                  // Shorten long model names (e.g., llama-3-2-90b-vision-instruct -> llama-3-2-90b)
+                                  if (modelName.length > 15) {
+                                    const shortParts = modelName.split('-').slice(0, 4);
+                                    return shortParts.join('-');
+                                  }
+                                  return modelName;
+                                })()}
                               </Badge>
                             </TooltipTrigger>
                             <TooltipContent>
-                              {agent.llm || agent.llmConfig?.model || 'llama-3-3-70b-instruct'}
+                              {agent.llm || agent.llmConfig?.model || 'Default model'}
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          <div className="flex items-center gap-1.5">
-                            <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
-                            <span className="text-sm">
-                              {agent.tools?.length || 0}
-                            </span>
-                          </div>
+                        <div className="flex items-center gap-1.5">
+                          <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span className="text-sm">{agent.tools?.length || 0}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5">
+                          <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+                          <span className="text-sm">{agent.knowledge_base?.length || 0}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {agent.chat_with_docs?.enabled && (
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger>
+                                  <Badge variant="outline" className="text-[10px] px-1 py-0">
+                                    <MessageSquare className="h-3 w-3" />
+                                  </Badge>
+                                </TooltipTrigger>
+                                <TooltipContent>Chat with Docs enabled</TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          )}
                           {agent.collaborators && agent.collaborators.length > 0 && (
-                            <Badge variant="outline" className="text-xs">
-                              <Users className="h-3 w-3 mr-1" />
-                              {agent.collaborators.length}
-                            </Badge>
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger>
+                                  <Badge variant="outline" className="text-[10px] px-1 py-0">
+                                    <Users className="h-3 w-3 mr-0.5" />
+                                    {agent.collaborators.length}
+                                  </Badge>
+                                </TooltipTrigger>
+                                <TooltipContent>{agent.collaborators.length} collaborators</TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          )}
+                          {agent.grounding?.enabled && (
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger>
+                                  <Badge variant="outline" className="text-[10px] px-1 py-0">
+                                    <Sparkles className="h-3 w-3" />
+                                  </Badge>
+                                </TooltipTrigger>
+                                <TooltipContent>Grounding enabled</TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          )}
+                          {agent.context_access_enabled && (
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger>
+                                  <Badge variant="outline" className="text-[10px] px-1 py-0">
+                                    <Globe className="h-3 w-3" />
+                                  </Badge>
+                                </TooltipTrigger>
+                                <TooltipContent>Context access enabled</TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
                           )}
                         </div>
                       </TableCell>
@@ -863,11 +1575,11 @@ export default function AgentsPage() {
                         <TooltipProvider>
                           <Tooltip>
                             <TooltipTrigger className="text-sm text-muted-foreground">
-                              {formatRelativeTime(agent.updatedAt || agent.createdOn)}
+                              {formatRelativeTime(agent.updated_at || agent.updatedAt || agent.created_on || agent.createdOn)}
                             </TooltipTrigger>
                             <TooltipContent>
-                              {agent.updatedAt || agent.createdOn
-                                ? new Date(agent.updatedAt || agent.createdOn!).toLocaleString()
+                              {(agent.updated_at || agent.updatedAt || agent.created_on || agent.createdOn)
+                                ? new Date(agent.updated_at || agent.updatedAt || agent.created_on || agent.createdOn!).toLocaleString()
                                 : "Unknown"}
                             </TooltipContent>
                           </Tooltip>
@@ -891,8 +1603,27 @@ export default function AgentsPage() {
                               <Copy className="mr-2 h-4 w-4" />
                               Copy Name
                             </DropdownMenuItem>
+                            {(!agent.kind || agent.kind === 'native') && (
+                              <>
+                                <DropdownMenuSeparator />
+                                {agent.status === 'live' ? (
+                                  <DropdownMenuItem onClick={() => handleUndeploy(agent)}>
+                                    <CircleOff className="mr-2 h-4 w-4" />
+                                    Undeploy
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem onClick={() => handleDeploy(agent)}>
+                                    <Rocket className="mr-2 h-4 w-4" />
+                                    Deploy to Live
+                                  </DropdownMenuItem>
+                                )}
+                              </>
+                            )}
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-red-600">
+                            <DropdownMenuItem 
+                              className="text-red-600"
+                              onClick={() => handleDeleteClick(agent)}
+                            >
                               <Trash2 className="mr-2 h-4 w-4" />
                               Delete
                             </DropdownMenuItem>
@@ -915,7 +1646,56 @@ export default function AgentsPage() {
         onOpenChange={setDetailsOpen}
         toolsMapById={toolsMapById}
         toolsMapByName={toolsMapByName}
+        knowledgeBasesMap={knowledgeBasesMap}
+        isLoadingKnowledgeBases={isLoadingKBs}
+        onDelete={handleDeleteClick}
+        onDeploy={handleDeploy}
+        onUndeploy={handleUndeploy}
+        isDeploying={isDeploying}
       />
+
+      {/* Import Agent Dialog */}
+      {activeEnv && (
+        <ImportAgentDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onSuccess={() => {
+            invalidateAgentsCache();
+            refetch();
+          }}
+          activeEnv={activeEnv}
+        />
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Agent</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete &quot;{agentToDelete?.displayName || agentToDelete?.name}&quot;?
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                "Delete"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

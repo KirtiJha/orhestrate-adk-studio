@@ -40,6 +40,12 @@ export async function GET(request: NextRequest) {
     const client = new OrchestrateClient(instance);
     const agents = await client.listAgents({ query, limit, offset, sort });
 
+    // Debug: Log first agent's structure to see available fields
+    if (agents && agents.length > 0) {
+      console.log('[Agents API] Sample agent response structure:', JSON.stringify(agents[0], null, 2));
+      console.log('[Agents API] Total agents:', agents.length);
+    }
+
     return NextResponse.json({
       success: true,
       data: agents,

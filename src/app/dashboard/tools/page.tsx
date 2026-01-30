@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import {
   Wrench,
   Plus,
@@ -64,7 +64,18 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  SheetFooter,
 } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Tooltip,
   TooltipContent,
@@ -78,8 +89,9 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
-import { useCachedTools } from "@/lib/hooks/use-dashboard-data";
+import { useCachedTools, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
 import type { Tool } from "@/types/orchestrate";
 
 // Extended tool type for additional fields from API
@@ -142,25 +154,37 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
+interface ToolDetailSheetProps {
+  tool: ExtendedTool | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDelete: (tool: ExtendedTool) => void;
+}
+
 function ToolDetailSheet({
   tool,
   open,
   onOpenChange,
-}: {
-  tool: ExtendedTool | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+  onDelete,
+}: ToolDetailSheetProps) {
   const [inputSchemaExpanded, setInputSchemaExpanded] = useState(false);
   const [outputSchemaExpanded, setOutputSchemaExpanded] = useState(false);
 
   if (!tool) return null;
 
-  // Detect tool type from various fields
+  // Detect tool type from binding object or explicit fields
   const detectToolType = (): string => {
-    // Check explicit kind or type fields
+    // Check explicit kind or type fields first
     if (tool.kind) return tool.kind;
     if (tool.type) return tool.type;
+    
+    // Check binding object - the key indicates the type
+    if (tool.binding) {
+      if (tool.binding.openapi) return 'openapi';
+      if (tool.binding.python) return 'python';
+      if (tool.binding.mcp) return 'mcp';
+      if (tool.binding.flow) return 'flow';
+    }
     
     // Infer from name patterns
     const name = tool.name?.toLowerCase() || '';
@@ -173,12 +197,7 @@ function ToolDetailSheet({
       return 'openapi';
     }
     
-    // Check for toolkit association (MCP tools usually come from toolkits)
-    if (tool.toolkitId || tool.toolkitName) {
-      return 'mcp';
-    }
-    
-    return 'python'; // Default to python as most common
+    return 'unknown';
   };
 
   const effectiveType = detectToolType();
@@ -186,15 +205,15 @@ function ToolDetailSheet({
   const getTypeBadge = (type: string) => {
     switch (type) {
       case "python":
-        return <Badge className="bg-purple-500/10 text-purple-600 border-purple-200">Python</Badge>;
+        return <Badge variant="secondary" className="font-normal">Python</Badge>;
       case "openapi":
-        return <Badge className="bg-blue-500/10 text-blue-600 border-blue-200">OpenAPI</Badge>;
+        return <Badge variant="secondary" className="font-normal">OpenAPI</Badge>;
       case "mcp":
-        return <Badge className="bg-green-500/10 text-green-600 border-green-200">MCP</Badge>;
+        return <Badge variant="secondary" className="font-normal">MCP</Badge>;
       case "flow":
-        return <Badge className="bg-orange-500/10 text-orange-600 border-orange-200">Flow</Badge>;
+        return <Badge variant="secondary" className="font-normal">Flow</Badge>;
       default:
-        return <Badge variant="outline">{type || "Python"}</Badge>;
+        return <Badge variant="outline" className="font-normal text-muted-foreground">{type}</Badge>;
     }
   };
 
@@ -202,22 +221,16 @@ function ToolDetailSheet({
     switch (status) {
       case "live":
         return (
-          <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5 animate-pulse" />
+          <Badge variant="default" className="font-normal">
+            <span className="w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5" />
             Live
           </Badge>
         );
       case "draft":
-        return (
-          <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600 border-yellow-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
-            Draft
-          </Badge>
-        );
       default:
         return (
-          <Badge variant="secondary">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5" />
+          <Badge variant="secondary" className="font-normal">
+            <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
             Draft
           </Badge>
         );
@@ -304,7 +317,7 @@ function ToolDetailSheet({
             </div>
             <div className="flex-1 min-w-0">
               <SheetTitle className="text-xl truncate">
-                {tool.displayName || tool.name}
+                {tool.display_name || tool.displayName || tool.name}
               </SheetTitle>
               <SheetDescription className="flex items-center gap-2 mt-1">
                 <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
@@ -316,7 +329,7 @@ function ToolDetailSheet({
           </div>
         </SheetHeader>
 
-        <ScrollArea className="flex-1 -mx-6 px-6 mt-2">
+        <ScrollArea className="flex-1 -mx-6 px-6 mt-2" style={{ maxHeight: 'calc(100vh - 220px)' }}>
           <div className="space-y-6 pb-8">
             {/* Quick Stats */}
             <div className="grid grid-cols-3 gap-3">
@@ -534,6 +547,18 @@ function ToolDetailSheet({
             </div>
           </div>
         </ScrollArea>
+
+        {/* Action Footer */}
+        <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
+          <Button 
+            variant="destructive" 
+            className="ml-auto"
+            onClick={() => onDelete(tool)}
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Delete Tool
+          </Button>
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   );
@@ -553,6 +578,9 @@ export default function ToolsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedTool, setSelectedTool] = useState<ExtendedTool | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [toolToDelete, setToolToDelete] = useState<ExtendedTool | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Use cached tools data from dashboard store
   const {
@@ -563,45 +591,109 @@ export default function ToolsPage() {
   } = useCachedTools();
 
   // Filter tools based on search and type
-  const filteredTools = ((tools || []) as ExtendedTool[]).filter((tool) => {
-    const matchesSearch =
-      !searchQuery ||
-      tool.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tool.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      tool.description?.toLowerCase().includes(searchQuery.toLowerCase());
+  const filteredTools = useMemo(() => {
+    return ((tools || []) as ExtendedTool[]).filter((tool) => {
+      const matchesSearch =
+        !searchQuery ||
+        tool.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        tool.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        tool.description?.toLowerCase().includes(searchQuery.toLowerCase());
 
-    const effectiveType = tool.kind || tool.type;
-    const matchesType = typeFilter === "all" || effectiveType === typeFilter;
+      const effectiveType = tool.kind || tool.type;
+      const matchesType = typeFilter === "all" || effectiveType === typeFilter;
 
-    const effectiveStatus = tool.status || 'draft';
-    const matchesStatus = statusFilter === "all" || effectiveStatus === statusFilter;
+      const effectiveStatus = tool.status || 'draft';
+      const matchesStatus = statusFilter === "all" || effectiveStatus === statusFilter;
 
-    return matchesSearch && matchesType && matchesStatus;
-  });
+      return matchesSearch && matchesType && matchesStatus;
+    });
+  }, [tools, searchQuery, typeFilter, statusFilter]);
 
-  const getTypeBadge = (type?: string, kind?: string) => {
-    const effectiveType = kind || type;
+  // Handler functions
+  const handleViewDetails = useCallback((tool: ExtendedTool) => {
+    setSelectedTool(tool);
+    setDetailsOpen(true);
+  }, []);
+
+  const handleDeleteClick = useCallback((tool: ExtendedTool) => {
+    setToolToDelete(tool);
+    setDeleteDialogOpen(true);
+    setDetailsOpen(false);
+  }, []);
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!toolToDelete || !activeEnv || !activeEnv.apiKey) return;
+
+    setIsDeleting(true);
+    try {
+      const response = await fetch(`/api/orchestrate/tools/${toolToDelete.id}`, {
+        method: "DELETE",
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+        } as HeadersInit,
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        toast.success(`Tool "${toolToDelete.displayName || toolToDelete.name}" deleted successfully`);
+        invalidateToolsCache();
+        refetch();
+      } else {
+        toast.error(result.error || "Failed to delete tool");
+      }
+    } catch (error) {
+      toast.error("Failed to delete tool");
+      console.error("Delete error:", error);
+    } finally {
+      setIsDeleting(false);
+      setDeleteDialogOpen(false);
+      setToolToDelete(null);
+    }
+  }, [toolToDelete, activeEnv, refetch]);
+
+  // Detect tool type from binding object or explicit fields
+  const getToolType = (tool: ExtendedTool): string => {
+    // Check explicit kind or type fields first
+    if (tool.kind) return tool.kind;
+    if (tool.type) return tool.type;
+    
+    // Check binding object - the key indicates the type
+    if (tool.binding) {
+      if (tool.binding.openapi) return 'openapi';
+      if (tool.binding.python) return 'python';
+      if (tool.binding.mcp) return 'mcp';
+      if (tool.binding.flow) return 'flow';
+    }
+    
+    // Infer from name patterns
+    const name = tool.name?.toLowerCase() || '';
+    if (name.includes('_get_') || name.includes('_post_') || name.includes('_put_') || name.includes('_delete_')) {
+      return 'openapi';
+    }
+    
+    // Check if it has openapi-style description
+    if (tool.description?.toLowerCase().startsWith('operation:')) {
+      return 'openapi';
+    }
+    
+    return 'unknown';
+  };
+
+  const getTypeBadge = (tool: ExtendedTool) => {
+    const effectiveType = getToolType(tool);
     switch (effectiveType) {
       case "python":
-        return (
-          <Badge className="bg-purple-500/10 text-purple-500 border-purple-500/20">
-            Python
-          </Badge>
-        );
+        return <Badge variant="secondary" className="font-normal">Python</Badge>;
       case "openapi":
-        return (
-          <Badge className="bg-blue-500/10 text-blue-500 border-blue-500/20">
-            OpenAPI
-          </Badge>
-        );
+        return <Badge variant="secondary" className="font-normal">OpenAPI</Badge>;
       case "mcp":
-        return (
-          <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
-            MCP
-          </Badge>
-        );
+        return <Badge variant="secondary" className="font-normal">MCP</Badge>;
+      case "flow":
+        return <Badge variant="secondary" className="font-normal">Flow</Badge>;
       default:
-        return <Badge variant="outline">{effectiveType || "Unknown"}</Badge>;
+        return <Badge variant="outline" className="font-normal text-muted-foreground">{effectiveType}</Badge>;
     }
   };
 
@@ -609,31 +701,20 @@ export default function ToolsPage() {
     switch (status) {
       case "live":
         return (
-          <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5 animate-pulse" />
+          <Badge variant="default" className="font-normal">
+            <span className="w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5" />
             Live
           </Badge>
         );
       case "draft":
+      default:
         return (
-          <Badge variant="secondary">
+          <Badge variant="secondary" className="font-normal">
             <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
             Draft
           </Badge>
         );
-      default:
-        return (
-          <Badge variant="secondary">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5" />
-            Draft
-          </Badge>
-        );
     }
-  };
-
-  const handleViewDetails = (tool: ExtendedTool) => {
-    setSelectedTool(tool);
-    setDetailsOpen(true);
   };
 
   if (!activeEnv?.apiKey) {
@@ -790,77 +871,80 @@ export default function ToolsPage() {
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Toolkit</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Updated</TableHead>
-                  <TableHead className="w-[50px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredTools.length === 0 ? (
+            <div className="overflow-x-auto">
+              <Table className="table-fixed w-full">
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8">
-                      <p className="text-muted-foreground">
-                        {tools?.length === 0
-                          ? "No tools found in this instance"
-                          : "No tools match your filters"}
-                      </p>
-                    </TableCell>
+                    <TableHead className="w-[35%]">Name</TableHead>
+                    <TableHead className="w-[12%]">Type</TableHead>
+                    <TableHead className="w-[18%]">Toolkit</TableHead>
+                    <TableHead className="w-[10%]">Status</TableHead>
+                    <TableHead className="w-[15%]">Updated</TableHead>
+                    <TableHead className="w-[50px]"></TableHead>
                   </TableRow>
-                ) : (
-                  filteredTools.map((tool) => (
-                    <TableRow
-                      key={tool.id}
-                      className="cursor-pointer hover:bg-muted/50"
-                      onClick={() => handleViewDetails(tool)}
-                    >
-                      <TableCell>
-                        <div className="flex items-center gap-3">
-                          <div className="p-1.5 rounded-md bg-primary/10">
-                            <Wrench className="h-4 w-4 text-primary" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-medium truncate">
-                              {tool.displayName || tool.name}
-                            </p>
-                            {tool.description && (
-                              <p className="text-xs text-muted-foreground truncate max-w-[250px]">
-                                {tool.description}
+                </TableHeader>
+                <TableBody>
+                  {filteredTools.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center py-8">
+                        <p className="text-muted-foreground">
+                          {tools?.length === 0
+                            ? "No tools found in this instance"
+                            : "No tools match your filters"}
+                        </p>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredTools.map((tool) => (
+                      <TableRow
+                        key={tool.id}
+                        className="cursor-pointer hover:bg-muted/50"
+                        onClick={() => handleViewDetails(tool)}
+                      >
+                        <TableCell className="max-w-0">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-1.5 rounded-md bg-primary/10 flex-shrink-0">
+                              <Wrench className="h-4 w-4 text-primary" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium truncate" title={tool.display_name || tool.displayName || tool.name}>
+                                {tool.display_name || tool.displayName || tool.name}
                               </p>
-                            )}
+                              {tool.description && (
+                                <p className="text-xs text-muted-foreground truncate" title={tool.description}>
+                                  {tool.description}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>{getTypeBadge(tool.type, tool.kind)}</TableCell>
-                      <TableCell>
-                        {tool.toolkitName ? (
-                          <div className="flex items-center gap-1">
-                            <Package className="h-3 w-3" />
-                            <span className="text-sm">{tool.toolkitName}</span>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell>{getStatusBadge(tool.status)}</TableCell>
-                      <TableCell>
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger className="text-sm text-muted-foreground">
-                              {formatRelativeTime(tool.updatedAt || tool.createdOn)}
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              {tool.updatedAt || tool.createdOn
-                                ? new Date(tool.updatedAt || tool.createdOn!).toLocaleString()
-                                : "Unknown"}
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
+                        </TableCell>
+                        <TableCell>{getTypeBadge(tool)}</TableCell>
+                        <TableCell className="max-w-0">
+                          {(tool.toolkitName || tool.toolkit_id) ? (
+                            <div className="flex items-center gap-1 min-w-0">
+                              <Package className="h-3 w-3 flex-shrink-0" />
+                              <span className="text-sm truncate" title={tool.toolkitName || tool.toolkit_id || ''}>
+                                {tool.toolkitName || tool.toolkit_id}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell>{getStatusBadge(tool.status)}</TableCell>
+                        <TableCell>
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger className="text-sm text-muted-foreground whitespace-nowrap">
+                                {formatRelativeTime(tool.updated_at || tool.updatedAt || tool.created_on || tool.createdOn)}
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {(tool.updated_at || tool.updatedAt || tool.created_on || tool.createdOn)
+                                  ? new Date(tool.updated_at || tool.updatedAt || tool.created_on || tool.createdOn!).toLocaleString()
+                                  : "Unknown"}
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
                       </TableCell>
                       <TableCell onClick={(e) => e.stopPropagation()}>
                         <DropdownMenu>
@@ -887,7 +971,10 @@ export default function ToolsPage() {
                               Copy ID
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-red-600">
+                            <DropdownMenuItem 
+                              className="text-red-600"
+                              onClick={() => handleDeleteClick(tool)}
+                            >
                               <Trash2 className="mr-2 h-4 w-4" />
                               Delete
                             </DropdownMenuItem>
@@ -899,6 +986,7 @@ export default function ToolsPage() {
                 )}
               </TableBody>
             </Table>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -908,7 +996,38 @@ export default function ToolsPage() {
         tool={selectedTool}
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
+        onDelete={handleDeleteClick}
       />
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Tool</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete &quot;{toolToDelete?.displayName || toolToDelete?.name}&quot;?
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isDeleting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                "Delete"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

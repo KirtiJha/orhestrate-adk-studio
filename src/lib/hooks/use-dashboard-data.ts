@@ -326,3 +326,43 @@ export function useCachedConnections() {
     refetch: () => fetchConnections({ force: true }),
   };
 }
+
+// Export direct cache invalidation functions for use outside of hooks
+export function invalidateAgentsCache() {
+  useDashboardStore.getState().setAgentsCacheState({ 
+    lastFetched: null,
+    isFetching: false,
+    error: null 
+  });
+}
+
+export function invalidateToolsCache() {
+  useDashboardStore.getState().setToolsCacheState({ 
+    lastFetched: null,
+    isFetching: false,
+    error: null 
+  });
+}
+
+export function invalidateToolkitsCache() {
+  useDashboardStore.getState().setToolkitsCacheState({ 
+    lastFetched: null,
+    isFetching: false,
+    error: null 
+  });
+}
+
+export function invalidateConnectionsCache() {
+  useDashboardStore.getState().setConnectionsCacheState({ 
+    lastFetched: null,
+    isFetching: false,
+    error: null 
+  });
+}
+
+export function invalidateAllCaches() {
+  invalidateAgentsCache();
+  invalidateToolsCache();
+  invalidateToolkitsCache();
+  invalidateConnectionsCache();
+}

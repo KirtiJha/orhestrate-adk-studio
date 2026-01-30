@@ -33,6 +33,12 @@ export async function GET(request: NextRequest) {
     const client = new OrchestrateClient(instance);
     const tools = await client.listTools();
 
+    // Debug: Log first tool's structure to see available fields
+    if (tools && tools.length > 0) {
+      console.log('[Tools API] Sample tool response structure:', JSON.stringify(tools[0], null, 2));
+      console.log('[Tools API] Total tools:', tools.length);
+    }
+
     return NextResponse.json({
       success: true,
       data: tools,
