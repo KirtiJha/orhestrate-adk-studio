@@ -1,0 +1,14 @@
+{
+  "folders": [
+	{
+		"path": "../../../../.."
+	},
+	{
+		"path": "../../../../../../sandbox-mcp-server"
+	},
+	{
+		"path": "../../../../../../orchestrate-adk-sandbox"
+	}
+],
+  "settings": {}
+}

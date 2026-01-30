@@ -1,0 +1,711 @@
+/**
+ * Orchestrate API Client
+ * Handles all communication with IBM watsonx Orchestrate REST API
+ */
+
+import type {
+  OrchestrateInstance,
+  Agent,
+  Tool,
+  Toolkit,
+  Connection,
+  OrchestrateEnvironment,
+  ApiResponse,
+  KnowledgeBase,
+} from "@/types/orchestrate";
+
+// API version - Orchestrate API uses v1 for most endpoints
+const API_VERSION = "v1";
+const API_VERSION_V1 = "v1";
+
+/**
+ * Error class for Orchestrate API errors
+ */
+export class OrchestrateApiError extends Error {
+  public statusCode: number;
+  public details?: unknown;
+
+  constructor(message: string, statusCode: number, details?: unknown) {
+    super(message);
+    this.name = "OrchestrateApiError";
+    this.statusCode = statusCode;
+    this.details = details;
+  }
+}
+
+/**
+ * Auth type enum based on instance URL pattern
+ */
+enum AuthType {
+  MCSP = "mcsp",
+  IBM_IAM = "ibm_iam",
+  CPD = "cpd",
+}
+
+/**
+ * Default auth URLs for different auth types
+ * MCSP V1: https://iam.platform.saas.ibm.com/siusermgr/api/1.0/apikeys/token
+ * MCSP V2: https://account-iam.platform.saas.ibm.com/api/2.0/apikeys/token (requires scope)
+ */
+const AUTH_URLS: Record<AuthType, string | undefined> = {
+  [AuthType.MCSP]: "https://iam.platform.saas.ibm.com/siusermgr/api/1.0/apikeys/token",
+  [AuthType.IBM_IAM]: "https://iam.cloud.ibm.com/identity/token",
+  [AuthType.CPD]: undefined, // CPD uses instance-specific auth URL
+};
+
+/**
+ * Infer auth type from instance URL
+ */
+function inferAuthType(instanceUrl: string): AuthType {
+  if (instanceUrl.includes(".cloud.ibm.com")) {
+    return AuthType.IBM_IAM;
+  }
+  if (instanceUrl.includes(".ibm.com")) {
+    return AuthType.MCSP;
+  }
+  if (instanceUrl.includes("https://cpd")) {
+    return AuthType.CPD;
+  }
+  // Default to MCSP for most SaaS instances
+  return AuthType.MCSP;
+}
+
+/**
+ * Token response from IAM/MCSP
+ * Note: MCSP returns 'token', while IAM returns 'access_token'
+ */
+interface TokenResponse {
+  access_token?: string;
+  token?: string;  // MCSP uses 'token' instead of 'access_token'
+  token_type: string;
+  expires_in: number;
+  expiration?: number;
+  scope?: string;
+}
+
+/**
+ * Orchestrate API Client
+ */
+export class OrchestrateClient {
+  private apiEndpoint: string;
+  private apiKey: string;
+  private authorizationUrl?: string;
+  private authType: AuthType;
+  private accessToken?: string;
+  private tokenExpiry?: Date;
+
+  constructor(instance: OrchestrateInstance) {
+    this.apiEndpoint = instance.apiEndpoint.replace(/\/$/, "");
+    this.apiKey = instance.apiKey;
+    this.authorizationUrl = instance.authorizationUrl;
+    this.authType = inferAuthType(this.apiEndpoint);
+  }
+
+  /**
+   * Exchange API key for access token via IAM/MCSP
+   */
+  private async exchangeToken(): Promise<string> {
+    // Check if we have a valid cached token
+    if (this.accessToken && this.tokenExpiry && this.tokenExpiry > new Date()) {
+      return this.accessToken;
+    }
+
+    // Determine auth URL
+    const authUrl = this.authorizationUrl || AUTH_URLS[this.authType];
+    
+    if (!authUrl) {
+      // For CPD or unknown auth types, try using API key directly
+      console.warn(`No auth URL for auth type ${this.authType}, using API key directly`);
+      return this.apiKey;
+    }
+
+    console.log(`[OrchestrateClient] Exchanging token via ${this.authType} at ${authUrl}`);
+
+    try {
+      let response: Response;
+      
+      if (this.authType === AuthType.IBM_IAM) {
+        // IBM Cloud IAM token exchange
+        response = await fetch(authUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "application/json",
+          },
+          body: new URLSearchParams({
+            grant_type: "urn:ibm:params:oauth:grant-type:apikey",
+            apikey: this.apiKey,
+          }).toString(),
+        });
+      } else {
+        // MCSP token exchange - uses JSON body with apikey field
+        response = await fetch(authUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            apikey: this.apiKey,
+          }),
+        });
+      }
+
+      const responseText = await response.text();
+      console.log(`[OrchestrateClient] Token exchange response status: ${response.status}`);
+
+      if (!response.ok) {
+        console.error(`[OrchestrateClient] Token exchange failed: ${responseText}`);
+        throw new OrchestrateApiError(
+          `Token exchange failed: ${responseText}`,
+          response.status,
+        );
+      }
+
+      let tokenData: TokenResponse;
+      try {
+        tokenData = JSON.parse(responseText);
+      } catch (parseError) {
+        console.error(`[OrchestrateClient] Failed to parse token response: ${responseText}`);
+        throw new OrchestrateApiError(
+          `Invalid token response format`,
+          500,
+        );
+      }
+      
+      // Handle both 'access_token' (IAM) and 'token' (MCSP) response formats
+      const accessToken = tokenData.access_token || tokenData.token;
+      
+      if (!accessToken) {
+        console.error(`[OrchestrateClient] No access_token or token in response:`, tokenData);
+        throw new OrchestrateApiError(
+          `Token exchange did not return access_token`,
+          500,
+        );
+      }
+      
+      this.accessToken = accessToken;
+      
+      // Calculate token expiry (subtract 60 seconds for safety margin)
+      const expiresIn = tokenData.expires_in || 3600;
+      this.tokenExpiry = new Date(Date.now() + (expiresIn - 60) * 1000);
+      
+      console.log(`[OrchestrateClient] Token exchanged successfully, expires in ${expiresIn}s`);
+      return this.accessToken;
+    } catch (error) {
+      if (error instanceof OrchestrateApiError) {
+        throw error;
+      }
+      console.error(`[OrchestrateClient] Token exchange error:`, error);
+      throw new OrchestrateApiError(
+        `Token exchange failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+        0,
+      );
+    }
+  }
+
+  /**
+   * Get authorization headers with proper token
+   */
+  private async getHeaders(): Promise<HeadersInit> {
+    const token = await this.exchangeToken();
+    return {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    };
+  }
+
+  /**
+   * Make an API request
+   */
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    version: string = API_VERSION,
+  ): Promise<T> {
+    // URL format: {base_url}/{version}{path}
+    // Example: https://api.cio.watson-orchestrate.ibm.com/instances/xxx/v1/orchestrate/agents
+    const url = `${this.apiEndpoint}/${version}${path}`;
+    const headers = await this.getHeaders();
+
+    const options: RequestInit = {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    };
+
+    try {
+      const response = await fetch(url, options);
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new OrchestrateApiError(
+          errorData.message || errorData.error || `HTTP ${response.status}`,
+          response.status,
+          errorData.detail,
+        );
+      }
+
+      // Handle empty responses
+      const text = await response.text();
+      if (!text) {
+        return {} as T;
+      }
+
+      return JSON.parse(text) as T;
+    } catch (error) {
+      if (error instanceof OrchestrateApiError) {
+        throw error;
+      }
+      throw new OrchestrateApiError(
+        error instanceof Error ? error.message : "Unknown error",
+        0,
+      );
+    }
+  }
+
+  // ===========================================================================
+  // Connection Test
+  // ===========================================================================
+
+  /**
+   * Test connection to the Orchestrate instance
+   */
+  async testConnection(): Promise<ApiResponse<{ connected: boolean }>> {
+    try {
+      // Try to list agents as a connection test
+      await this.listAgents({ limit: 1 });
+      return {
+        success: true,
+        data: { connected: true },
+        message: "Successfully connected to Orchestrate instance",
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Connection failed",
+        data: { connected: false },
+      };
+    }
+  }
+
+  // ===========================================================================
+  // Agents API
+  // ===========================================================================
+
+  /**
+   * List all registered agents
+   * GET /v1/orchestrate/agents?include_hidden=true
+   */
+  async listAgents(options?: {
+    query?: string;
+    limit?: number;
+    offset?: number;
+    sort?: "recent" | "asc" | "desc";
+    includeHidden?: boolean;
+    showBundled?: boolean;
+    ids?: string[];
+    names?: string[];
+  }): Promise<Agent[]> {
+    const params = new URLSearchParams();
+    // Always include hidden agents like the ADK does
+    params.append("include_hidden", "true");
+
+    if (options?.query) params.append("query", options.query);
+    if (options?.limit) params.append("limit", options.limit.toString());
+    if (options?.offset) params.append("offset", options.offset.toString());
+    if (options?.sort) params.append("sort", options.sort);
+    if (options?.includeHidden !== undefined)
+      params.append("include_hidden", options.includeHidden.toString());
+    if (options?.showBundled !== undefined)
+      params.append("show_bundled", options.showBundled.toString());
+    if (options?.ids) options.ids.forEach((id) => params.append("ids", id));
+    if (options?.names)
+      options.names.forEach((name) => params.append("names", name));
+
+    const queryString = params.toString();
+    const path = `/orchestrate/agents${queryString ? `?${queryString}` : ""}`;
+
+    return this.request<Agent[]>("GET", path, undefined, API_VERSION_V1);
+  }
+
+  /**
+   * Get a specific agent by ID
+   * GET /v1/orchestrate/agents/{id}
+   */
+  async getAgent(id: string): Promise<Agent> {
+    return this.request<Agent>("GET", `/orchestrate/agents/${id}`, undefined, API_VERSION_V1);
+  }
+
+  /**
+   * Create/import an agent
+   * POST /v1/orchestrate/agents
+   */
+  async createAgent(agent: {
+    name: string;
+    kind?: string;
+    spec_version?: string;
+    description?: string;
+    instructions?: string;
+    llm?: string;
+    style?: string;
+    tools?: string[];
+    collaborators?: string[];
+    grounding?: unknown;
+  }): Promise<Agent> {
+    return this.request<Agent>("POST", "/orchestrate/agents", agent, API_VERSION_V1);
+  }
+
+  /**
+   * Update an existing agent
+   * PATCH /v1/orchestrate/agents/{id}
+   */
+  async updateAgent(id: string, agent: Partial<Agent>): Promise<Agent> {
+    return this.request<Agent>("PATCH", `/orchestrate/agents/${id}`, agent, API_VERSION_V1);
+  }
+
+  /**
+   * Delete an agent
+   * DELETE /v1/orchestrate/agents/{id}
+   */
+  async deleteAgent(id: string): Promise<void> {
+    await this.request<void>("DELETE", `/orchestrate/agents/${id}`, undefined, API_VERSION_V1);
+  }
+
+  /**
+   * List all environments of an agent
+   * GET /v1/orchestrate/agents/{agent_id}/environment
+   */
+  async listAgentEnvironments(
+    agentId: string,
+  ): Promise<OrchestrateEnvironment[]> {
+    return this.request<OrchestrateEnvironment[]>(
+      "GET",
+      `/orchestrate/agents/${agentId}/environment`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Get tools associated with an agent
+   * GET /v2/orchestrate/agents/{id}/tools-by-version
+   */
+  async getAgentTools(agentId: string, versionLabel?: number): Promise<Tool[]> {
+    const params = new URLSearchParams();
+    if (versionLabel) params.append("version_label", versionLabel.toString());
+
+    const queryString = params.toString();
+    const path = `/orchestrate/agents/${agentId}/tools-by-version${queryString ? `?${queryString}` : ""}`;
+
+    return this.request<Tool[]>("GET", path);
+  }
+
+  /**
+   * Get connections from all tools associated with an agent
+   * GET /v1/orchestrate/agents/{agent_id}/connections
+   */
+  async getAgentConnections(agentId: string): Promise<Connection[]> {
+    return this.request<Connection[]>(
+      "GET",
+      `/orchestrate/agents/${agentId}/connections`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  // ===========================================================================
+  // Toolkits API
+  // ===========================================================================
+
+  /**
+   * List all toolkits
+   * GET /v1/orchestrate/toolkits
+   */
+  async listToolkits(): Promise<Toolkit[]> {
+    return this.request<Toolkit[]>(
+      "GET",
+      "/orchestrate/toolkits",
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Get a specific toolkit by ID
+   * GET /v1/orchestrate/toolkits/{id}
+   */
+  async getToolkit(id: string): Promise<Toolkit> {
+    return this.request<Toolkit>(
+      "GET",
+      `/orchestrate/toolkits/${id}`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Create a new toolkit
+   * POST /v1/orchestrate/toolkits
+   */
+  async createToolkit(toolkit: {
+    name: string;
+    description?: string;
+    mcp?: {
+      source: "files" | "url";
+      serverUrl?: string;
+      transport?: string;
+      command?: string;
+      args?: string[];
+      env?: Record<string, string>;
+      tools?: string[];
+      connections?: Record<string, string>;
+    };
+  }): Promise<Toolkit> {
+    return this.request<Toolkit>("POST", "/orchestrate/toolkits", toolkit, API_VERSION_V1);
+  }
+
+  /**
+   * Delete a toolkit
+   * DELETE /v1/orchestrate/toolkits/{id}
+   */
+  async deleteToolkit(id: string): Promise<void> {
+    await this.request<void>(
+      "DELETE",
+      `/orchestrate/toolkits/${id}`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * List tools from MCP server without importing
+   * POST /v1/orchestrate/toolkits/prepare/list-tools
+   */
+  async listToolsFromMcpServer(config: string): Promise<{ tools: Tool[] }> {
+    return this.request<{ tools: Tool[] }>(
+      "POST",
+      "/orchestrate/toolkits/prepare/list-tools",
+      { list_toolkit_obj: config },
+      API_VERSION_V1,
+    );
+  }
+
+  // ===========================================================================
+  // Tools API
+  // ===========================================================================
+
+  /**
+   * List all tools
+   * GET /v1/orchestrate/tools
+   */
+  async listTools(): Promise<Tool[]> {
+    return this.request<Tool[]>("GET", "/orchestrate/tools", undefined, API_VERSION_V1);
+  }
+
+  /**
+   * Get a specific tool by ID
+   * GET /v1/orchestrate/tools/{id}
+   */
+  async getTool(id: string): Promise<Tool> {
+    return this.request<Tool>("GET", `/orchestrate/tools/${id}`, undefined, API_VERSION_V1);
+  }
+
+  /**
+   * Create/import a Python tool
+   * POST /v1/orchestrate/tools
+   */
+  async createPythonTool(tool: {
+    file_content: string;
+    file_name: string;
+    requirements?: string;
+    app_id?: string;
+  }): Promise<Tool> {
+    // Python tools are imported via a multipart form or via the tools endpoint
+    // The ADK uses a different approach - it uploads the file content as base64
+    const payload = {
+      kind: 'python',
+      name: tool.file_name.replace('.py', ''),
+      source: {
+        type: 'inline',
+        content: tool.file_content,
+      },
+      requirements: tool.requirements,
+      app_id: tool.app_id,
+    };
+    return this.request<Tool>("POST", "/orchestrate/tools", payload, API_VERSION_V1);
+  }
+
+  /**
+   * Create/import an OpenAPI tool
+   * POST /v1/orchestrate/tools
+   */
+  async createOpenAPITool(tool: {
+    spec: Record<string, unknown>;
+    name: string;
+    app_id?: string;
+  }): Promise<Tool> {
+    const payload = {
+      kind: 'openapi',
+      name: tool.name,
+      source: {
+        type: 'inline',
+        content: tool.spec,
+      },
+      app_id: tool.app_id,
+    };
+    return this.request<Tool>("POST", "/orchestrate/tools", payload, API_VERSION_V1);
+  }
+
+  /**
+   * Delete a tool
+   * DELETE /v1/orchestrate/tools/{id}
+   */
+  async deleteTool(id: string): Promise<void> {
+    await this.request<void>("DELETE", `/orchestrate/tools/${id}`, undefined, API_VERSION_V1);
+  }
+
+  // ===========================================================================
+  // Connections API
+  // ===========================================================================
+
+  /**
+   * List all connections
+   * GET /v1/orchestrate/connections/applications?include_details=true
+   */
+  async listConnections(): Promise<Connection[]> {
+    const response = await this.request<{ applications: Connection[] }>(
+      "GET",
+      "/orchestrate/connections/applications?include_details=true",
+      undefined,
+      API_VERSION_V1,
+    );
+    return response.applications || [];
+  }
+
+  /**
+   * Get a specific connection by ID
+   * GET /v1/orchestrate/connections/applications?app_id={id}
+   */
+  async getConnection(id: string): Promise<Connection> {
+    return this.request<Connection>(
+      "GET",
+      `/orchestrate/connections/applications?app_id=${id}`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Create/add a new connection
+   * POST /v1/orchestrate/connections/applications
+   */
+  async createConnection(connection: Partial<Connection>): Promise<Connection> {
+    return this.request<Connection>(
+      "POST",
+      "/orchestrate/connections/applications",
+      connection,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Delete a connection
+   * DELETE /v1/orchestrate/connections/applications/{id}
+   */
+  async deleteConnection(id: string): Promise<void> {
+    await this.request<void>(
+      "DELETE",
+      `/orchestrate/connections/applications/${id}`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Configure a connection for a specific environment
+   * POST /v1/orchestrate/connections/applications/{app_id}/configurations
+   */
+  async configureConnection(
+    appId: string,
+    environment: string,
+    config: {
+      app_id?: string;
+      environment?: string;
+      type?: string;
+      kind?: string;
+      server_url?: string;
+      sso?: boolean;
+    }
+  ): Promise<void> {
+    const payload = {
+      ...config,
+      app_id: appId,
+      environment,
+    };
+    await this.request<void>(
+      "POST",
+      `/orchestrate/connections/applications/${appId}/configurations`,
+      payload,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Set credentials for a connection
+   * POST /v1/orchestrate/connections/applications/{app_id}/configs/{env}/credentials
+   */
+  async setConnectionCredentials(
+    appId: string,
+    environment: string,
+    credentials: Record<string, unknown>
+  ): Promise<void> {
+    await this.request<void>(
+      "POST",
+      `/orchestrate/connections/applications/${appId}/configs/${environment}/credentials`,
+      { app_credentials: credentials },
+      API_VERSION_V1,
+    );
+  }
+
+  // ===========================================================================
+  // Knowledge Bases API
+  // ===========================================================================
+
+  /**
+   * List all knowledge bases
+   * GET /v1/orchestrate/knowledge-bases
+   */
+  async listKnowledgeBases(): Promise<KnowledgeBase[]> {
+    return this.request<KnowledgeBase[]>(
+      "GET",
+      "/orchestrate/knowledge-bases",
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Get a specific knowledge base by ID
+   * GET /v1/orchestrate/knowledge-bases/{id}
+   */
+  async getKnowledgeBase(id: string): Promise<KnowledgeBase> {
+    return this.request<KnowledgeBase>(
+      "GET",
+      `/orchestrate/knowledge-bases/${id}`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+}
+
+/**
+ * Create an Orchestrate client from an instance
+ */
+export function createOrchestrateClient(
+  instance: OrchestrateInstance,
+): OrchestrateClient {
+  return new OrchestrateClient(instance);
+}

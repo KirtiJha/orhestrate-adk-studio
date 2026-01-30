@@ -1,0 +1,241 @@
+/**
+ * Zustand Store for Dashboard State with Caching
+ */
+import { create } from "zustand";
+import type { DashboardStats, Agent, Tool, Toolkit, Connection } from "@/types/orchestrate";
+
+// Cache metadata interface
+interface CacheState {
+  lastFetched: number | null;
+  isFetching: boolean;
+  error: string | null;
+}
+
+// Cache TTL in milliseconds (5 minutes)
+const CACHE_TTL = 5 * 60 * 1000;
+
+interface DashboardState {
+  // Data
+  agents: Agent[];
+  tools: Tool[];
+  toolkits: Toolkit[];
+  connections: Connection[];
+  stats: DashboardStats;
+
+  // Cache metadata for each data type
+  agentsCache: CacheState;
+  toolsCache: CacheState;
+  toolkitsCache: CacheState;
+  connectionsCache: CacheState;
+
+  // UI State
+  isLoading: boolean;
+  isInitializing: boolean;
+  isInitialized: boolean;
+  error: string | null;
+  sidebarOpen: boolean;
+
+  // Actions - Data setters
+  setAgents: (agents: Agent[]) => void;
+  setTools: (tools: Tool[]) => void;
+  setToolkits: (toolkits: Toolkit[]) => void;
+  setConnections: (connections: Connection[]) => void;
+  setStats: (stats: DashboardStats) => void;
+  
+  // Actions - Cache state setters
+  setAgentsCacheState: (state: Partial<CacheState>) => void;
+  setToolsCacheState: (state: Partial<CacheState>) => void;
+  setToolkitsCacheState: (state: Partial<CacheState>) => void;
+  setConnectionsCacheState: (state: Partial<CacheState>) => void;
+  
+  // Actions - UI state
+  setLoading: (loading: boolean) => void;
+  setInitializing: (initializing: boolean) => void;
+  setInitialized: (initialized: boolean) => void;
+  setError: (error: string | null) => void;
+  toggleSidebar: () => void;
+  setSidebarOpen: (open: boolean) => void;
+  
+  // Cache validators
+  isAgentsCacheValid: () => boolean;
+  isToolsCacheValid: () => boolean;
+  isToolkitsCacheValid: () => boolean;
+  isConnectionsCacheValid: () => boolean;
+  
+  // Invalidate all caches (call on instance change)
+  invalidateAllCaches: () => void;
+
+  // Computed
+  refreshStats: () => void;
+}
+
+const initialCacheState: CacheState = {
+  lastFetched: null,
+  isFetching: false,
+  error: null,
+};
+
+export const useDashboardStore = create<DashboardState>((set, get) => ({
+  // Initial state
+  agents: [],
+  tools: [],
+  toolkits: [],
+  connections: [],
+  stats: {
+    totalAgents: 0,
+    totalTools: 0,
+    totalToolkits: 0,
+    totalConnections: 0,
+  },
+  
+  // Initial cache states
+  agentsCache: { ...initialCacheState },
+  toolsCache: { ...initialCacheState },
+  toolkitsCache: { ...initialCacheState },
+  connectionsCache: { ...initialCacheState },
+  
+  isLoading: false,
+  isInitializing: false,
+  isInitialized: false,
+  error: null,
+  sidebarOpen: true,
+
+  // Data setters (also update cache state)
+  setAgents: (agents) => {
+    set({ 
+      agents,
+      agentsCache: {
+        ...get().agentsCache,
+        lastFetched: Date.now(),
+        isFetching: false,
+        error: null,
+      }
+    });
+    get().refreshStats();
+  },
+
+  setTools: (tools) => {
+    set({ 
+      tools,
+      toolsCache: {
+        ...get().toolsCache,
+        lastFetched: Date.now(),
+        isFetching: false,
+        error: null,
+      }
+    });
+    get().refreshStats();
+  },
+
+  setToolkits: (toolkits) => {
+    set({ 
+      toolkits,
+      toolkitsCache: {
+        ...get().toolkitsCache,
+        lastFetched: Date.now(),
+        isFetching: false,
+        error: null,
+      }
+    });
+    get().refreshStats();
+  },
+
+  setConnections: (connections) => {
+    set({ 
+      connections,
+      connectionsCache: {
+        ...get().connectionsCache,
+        lastFetched: Date.now(),
+        isFetching: false,
+        error: null,
+      }
+    });
+    get().refreshStats();
+  },
+
+  // Cache state setters
+  setAgentsCacheState: (state) => {
+    set((prev) => ({
+      agentsCache: { ...prev.agentsCache, ...state },
+    }));
+  },
+
+  setToolsCacheState: (state) => {
+    set((prev) => ({
+      toolsCache: { ...prev.toolsCache, ...state },
+    }));
+  },
+
+  setToolkitsCacheState: (state) => {
+    set((prev) => ({
+      toolkitsCache: { ...prev.toolkitsCache, ...state },
+    }));
+  },
+
+  setConnectionsCacheState: (state) => {
+    set((prev) => ({
+      connectionsCache: { ...prev.connectionsCache, ...state },
+    }));
+  },
+
+  // Cache validators
+  isAgentsCacheValid: () => {
+    const { agentsCache } = get();
+    if (!agentsCache.lastFetched) return false;
+    return Date.now() - agentsCache.lastFetched < CACHE_TTL;
+  },
+
+  isToolsCacheValid: () => {
+    const { toolsCache } = get();
+    if (!toolsCache.lastFetched) return false;
+    return Date.now() - toolsCache.lastFetched < CACHE_TTL;
+  },
+
+  isToolkitsCacheValid: () => {
+    const { toolkitsCache } = get();
+    if (!toolkitsCache.lastFetched) return false;
+    return Date.now() - toolkitsCache.lastFetched < CACHE_TTL;
+  },
+
+  isConnectionsCacheValid: () => {
+    const { connectionsCache } = get();
+    if (!connectionsCache.lastFetched) return false;
+    return Date.now() - connectionsCache.lastFetched < CACHE_TTL;
+  },
+
+  // Invalidate all caches (useful when switching instances)
+  invalidateAllCaches: () => {
+    set({
+      agents: [],
+      tools: [],
+      toolkits: [],
+      connections: [],
+      agentsCache: { ...initialCacheState },
+      toolsCache: { ...initialCacheState },
+      toolkitsCache: { ...initialCacheState },
+      connectionsCache: { ...initialCacheState },
+      isInitialized: false,
+    });
+    get().refreshStats();
+  },
+
+  setStats: (stats) => set({ stats }),
+  setLoading: (isLoading) => set({ isLoading }),
+  setInitializing: (isInitializing) => set({ isInitializing }),
+  setInitialized: (isInitialized) => set({ isInitialized }),
+  setError: (error) => set({ error }),
+  toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
+  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+
+  refreshStats: () => {
+    const state = get();
+    set({
+      stats: {
+        totalAgents: state.agents.length,
+        totalTools: state.tools.length,
+        totalToolkits: state.toolkits.length,
+        totalConnections: state.connections.length,
+      },
+    });
+  },
+}));;
