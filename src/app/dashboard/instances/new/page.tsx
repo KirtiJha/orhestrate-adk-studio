@@ -30,14 +30,13 @@ import { useInstanceStore, useDashboardStore } from "@/lib/store";
 import { toast } from "sonner";
 import type { InstanceConfig } from "@/types/orchestrate";
 
-type Environment = "production" | "staging" | "development";
-type DeploymentType = "cloud" | "cpd";
+type DeploymentType = 'local' | 'ibm_cloud' | 'aws' | 'cpd';
+type AuthType = 'local' | 'ibm_iam' | 'mcsp' | 'cpd';
 
 interface FormData {
   name: string;
   apiEndpoint: string;
   apiKey: string;
-  environment: Environment;
   deploymentType: DeploymentType;
   entitlementKey: string;
 }
@@ -53,8 +52,7 @@ export default function NewInstancePage() {
     name: "",
     apiEndpoint: "",
     apiKey: "",
-    environment: "production",
-    deploymentType: "cloud",
+    deploymentType: "local",
     entitlementKey: "",
   });
   const [errors, setErrors] = useState<Partial<FormData>>({});
@@ -79,12 +77,20 @@ export default function NewInstancePage() {
     }
 
     if (!formData.apiKey.trim()) {
-      newErrors.apiKey = "API key is required";
+      // API key is optional for local deployment
+      if (formData.deploymentType !== "local") {
+        newErrors.apiKey = "API key is required";
+      }
     }
 
     // Entitlement key required for CPD deployments
     if (formData.deploymentType === "cpd" && !formData.entitlementKey.trim()) {
       newErrors.entitlementKey = "Entitlement key is required for CPD deployments";
+    }
+
+    // API key not required for local deployment
+    if (formData.deploymentType !== "local" && !formData.apiKey.trim()) {
+      newErrors.apiKey = "API key is required for cloud deployments";
     }
 
     setErrors(newErrors);
@@ -105,12 +111,23 @@ export default function NewInstancePage() {
       // For now, simulate a connection test
       await new Promise((resolve) => setTimeout(resolve, 1000));
 
+      // Infer authentication type from deployment type
+      const getAuthType = (deployment: DeploymentType): AuthType => {
+        switch (deployment) {
+          case 'local': return 'local';
+          case 'ibm_cloud': return 'ibm_iam';
+          case 'aws': return 'mcsp';
+          case 'cpd': return 'cpd';
+          default: return 'local';
+        }
+      };
+
       const config: InstanceConfig = {
         name: formData.name.trim(),
-        apiEndpoint: formData.apiEndpoint.trim(),
+        apiEndpoint: formData.apiEndpoint.trim() || 'http://localhost:8080',
         apiKey: formData.apiKey.trim(),
-        environment: formData.environment,
         deploymentType: formData.deploymentType,
+        authenticationType: getAuthType(formData.deploymentType),
         entitlementKey: formData.entitlementKey.trim() || undefined,
       };
 
@@ -209,114 +226,6 @@ export default function NewInstancePage() {
               )}
             </div>
 
-            {/* API Endpoint */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="apiEndpoint">API Endpoint</Label>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <HelpCircle className="h-4 w-4 text-muted-foreground cursor-help" />
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p className="max-w-xs">
-                      The base URL for your Orchestrate API. Usually in the
-                      format:
-                      https://api.your-region.watsonx-orchestrate.ibm.com
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <Input
-                id="apiEndpoint"
-                placeholder="https://api.watsonx-orchestrate.ibm.com"
-                value={formData.apiEndpoint}
-                onChange={(e) =>
-                  handleInputChange("apiEndpoint", e.target.value)
-                }
-                className={errors.apiEndpoint ? "border-red-500" : ""}
-              />
-              {errors.apiEndpoint && (
-                <p className="text-sm text-red-500">{errors.apiEndpoint}</p>
-              )}
-            </div>
-
-            {/* API Key */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="apiKey">API Key</Label>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <HelpCircle className="h-4 w-4 text-muted-foreground cursor-help" />
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p className="max-w-xs">
-                      Your Orchestrate API key. Generate one from the
-                      Orchestrate web UI under Settings → API Keys.
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <div className="relative">
-                <Input
-                  id="apiKey"
-                  type={showApiKey ? "text" : "password"}
-                  placeholder="Enter your API key"
-                  value={formData.apiKey}
-                  onChange={(e) => handleInputChange("apiKey", e.target.value)}
-                  className={errors.apiKey ? "border-red-500 pr-10" : "pr-10"}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-0 top-0 h-full px-3"
-                  onClick={() => setShowApiKey(!showApiKey)}
-                >
-                  {showApiKey ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </Button>
-              </div>
-              {errors.apiKey && (
-                <p className="text-sm text-red-500">{errors.apiKey}</p>
-              )}
-            </div>
-
-            {/* Environment */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="environment">Environment</Label>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <HelpCircle className="h-4 w-4 text-muted-foreground cursor-help" />
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p className="max-w-xs">
-                      Tag this instance with an environment label for easy
-                      identification. This is for your reference only.
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <Select
-                value={formData.environment}
-                onValueChange={(value: Environment) =>
-                  handleInputChange("environment", value)
-                }
-              >
-                <SelectTrigger id="environment">
-                  <SelectValue placeholder="Select environment" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="production">Production</SelectItem>
-                  <SelectItem value="staging">Staging</SelectItem>
-                  <SelectItem value="development">Development</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
             {/* Deployment Type */}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
@@ -327,8 +236,8 @@ export default function NewInstancePage() {
                   </TooltipTrigger>
                   <TooltipContent>
                     <p className="max-w-xs">
-                      Select &quot;Cloud&quot; for IBM Cloud hosted instances or &quot;CPD&quot; 
-                      for Cloud Pak for Data deployments.
+                      Select how your Orchestrate instance is deployed.
+                      Local uses Developer Edition on localhost.
                     </p>
                   </TooltipContent>
                 </Tooltip>
@@ -343,11 +252,93 @@ export default function NewInstancePage() {
                   <SelectValue placeholder="Select deployment type" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="cloud">Cloud (SaaS)</SelectItem>
+                  <SelectItem value="local">Local (Developer Edition)</SelectItem>
+                  <SelectItem value="ibm_cloud">IBM Cloud</SelectItem>
+                  <SelectItem value="aws">AWS</SelectItem>
                   <SelectItem value="cpd">Cloud Pak for Data (CPD)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+
+            {/* API Endpoint - show different default based on deployment type */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="apiEndpoint">
+                  {formData.deploymentType === 'local' ? 'Server URL' : 'Service Instance URL'}
+                </Label>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <HelpCircle className="h-4 w-4 text-muted-foreground cursor-help" />
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p className="max-w-xs">
+                      {formData.deploymentType === 'local' 
+                        ? 'URL of your local Developer Edition server. Default: http://localhost:8080'
+                        : 'The service instance URL from your Orchestrate settings → API details tab.'}
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <Input
+                id="apiEndpoint"
+                placeholder={formData.deploymentType === 'local' 
+                  ? "http://localhost:8080" 
+                  : "https://api.watsonx-orchestrate.ibm.com"}
+                value={formData.apiEndpoint}
+                onChange={(e) =>
+                  handleInputChange("apiEndpoint", e.target.value)
+                }
+                className={errors.apiEndpoint ? "border-red-500" : ""}
+              />
+              {errors.apiEndpoint && (
+                <p className="text-sm text-red-500">{errors.apiEndpoint}</p>
+              )}
+            </div>
+
+            {/* API Key - optional for local */}
+            {formData.deploymentType !== 'local' && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="apiKey">API Key</Label>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <HelpCircle className="h-4 w-4 text-muted-foreground cursor-help" />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="max-w-xs">
+                        Your Orchestrate API key from Settings → API details → Generate API key.
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+                <div className="relative">
+                  <Input
+                    id="apiKey"
+                    type={showApiKey ? "text" : "password"}
+                    placeholder="Enter your API key"
+                    value={formData.apiKey}
+                    onChange={(e) => handleInputChange("apiKey", e.target.value)}
+                    className={errors.apiKey ? "border-red-500 pr-10" : "pr-10"}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-0 top-0 h-full px-3"
+                    onClick={() => setShowApiKey(!showApiKey)}
+                  >
+                    {showApiKey ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </Button>
+                </div>
+                {errors.apiKey && (
+                  <p className="text-sm text-red-500">{errors.apiKey}</p>
+                )}
+              </div>
+            )}
 
             {/* Entitlement Key (for CPD) */}
             {formData.deploymentType === "cpd" && (

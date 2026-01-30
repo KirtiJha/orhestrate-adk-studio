@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Moon, Sun, Bell, User, LogOut, HelpCircle } from "lucide-react";
+import { Moon, Sun, Bell, User, LogOut, HelpCircle, Wifi, WifiOff } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,9 +27,15 @@ export function Header() {
       {/* Left side - Instance selector */}
       <div className="flex items-center gap-4">
         <InstanceSelector />
-        {activeInstance && (
-          <Badge variant="outline" className="capitalize">
-            {activeInstance.environment}
+        {activeInstance ? (
+          <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-200">
+            <Wifi className="h-3 w-3 mr-1" />
+            Connected
+          </Badge>
+        ) : (
+          <Badge variant="secondary">
+            <WifiOff className="h-3 w-3 mr-1" />
+            Not Connected
           </Badge>
         )}
       </div>

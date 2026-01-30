@@ -2,7 +2,17 @@
  * Orchestrate ADK Dashboard - Type Definitions
  */
 
-// Instance types
+// Environment types (ADK environments - like "local", "production", etc.)
+export interface OrchestrateEnvironment {
+  name: string;
+  url?: string;
+  type?: 'local' | 'ibm_iam' | 'mcsp' | 'mcsp_v1' | 'mcsp_v2' | 'cpd';
+  isActive: boolean;
+  isConnected?: boolean;
+  lastActivated?: string;
+}
+
+// Instance types (UI concept - maps to ADK environments)
 export interface OrchestrateInstance {
   id: string;
   name: string;
@@ -10,9 +20,13 @@ export interface OrchestrateInstance {
   apiKey: string;
   authorizationUrl?: string;
   entitlementKey?: string;
-  deploymentType?: 'cloud' | 'cpd';
-  environment?: "development" | "staging" | "test" | "production";
-  isActive?: boolean;
+  deploymentType?: 'local' | 'cloud' | 'ibm_cloud' | 'aws' | 'cpd';
+  authenticationType?: 'local' | 'ibm_iam' | 'mcsp' | 'cpd';
+  // Available environments for this instance
+  environments?: OrchestrateEnvironment[];
+  // Currently active environment name
+  activeEnvironment?: string;
+  isConnected?: boolean;
   createdAt: string;
   lastConnected?: string;
 }
@@ -23,8 +37,8 @@ export interface InstanceConfig {
   apiKey: string;
   authorizationUrl?: string;
   entitlementKey?: string;
-  deploymentType?: 'cloud' | 'cpd';
-  environment?: "development" | "staging" | "test" | "production";
+  deploymentType?: 'local' | 'cloud' | 'ibm_cloud' | 'aws' | 'cpd';
+  authenticationType?: 'local' | 'ibm_iam' | 'mcsp' | 'cpd';
 }
 
 // Agent types from Orchestrate API
@@ -264,10 +278,11 @@ export interface DashboardStats {
   totalToolkits: number;
   totalConnections: number;
   activeInstance?: string;
+  activeEnvironment?: string;
 }
 
-// Environment types
-export type OrchestrateEnvironment = 'draft' | 'live';
+// Draft/Live environment for components
+export type ComponentEnvironment = 'draft' | 'live';
 
 // Knowledge Base types
 export interface KnowledgeBase {
