@@ -34,7 +34,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { useEnvironmentStore } from "@/lib/store";
+import { useEnvironmentStore, useDashboardStore } from "@/lib/store";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -605,6 +605,10 @@ export default function EnvironmentsPage() {
       if (response.ok && data.success) {
         updateEnvironment(name, { isConnected: true });
         toast.success(`Connected to "${name}" successfully!`);
+        
+        // Invalidate dashboard caches and trigger data refresh
+        // This ensures dashboard shows fresh data when navigating there
+        useDashboardStore.getState().invalidateAllCaches();
       } else {
         updateEnvironment(name, { isConnected: false });
         toast.error(data.error || `Failed to connect to "${name}"`);

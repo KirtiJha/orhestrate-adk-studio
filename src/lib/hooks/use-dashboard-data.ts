@@ -3,7 +3,7 @@
  * Fetches all data once and caches it in the Zustand store
  */
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useDashboardStore } from '@/lib/store/dashboard-store';
 import { useEnvironmentStore } from '@/lib/store/environment-store';
 
@@ -12,8 +12,13 @@ interface FetchOptions {
 }
 
 export function useDashboardData() {
-  const { getActiveEnvironment } = useEnvironmentStore();
-  const activeEnv = getActiveEnvironment();
+  // Use reactive selectors instead of getActiveEnvironment() snapshot
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnv = useMemo(
+    () => environments.find((e) => e.name === activeEnvironmentName),
+    [environments, activeEnvironmentName]
+  );
 
   const {
     // Data

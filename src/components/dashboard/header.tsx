@@ -19,8 +19,10 @@ import { EnvironmentSelector } from "./environment-selector";
 
 export function Header() {
   const { theme, setTheme } = useTheme();
-  const { getActiveEnvironment } = useEnvironmentStore();
-  const activeEnv = getActiveEnvironment();
+  // Use reactive selectors for environment state
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnv = environments.find((e) => e.name === activeEnvironmentName);
 
   return (
     <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b bg-background px-6">
