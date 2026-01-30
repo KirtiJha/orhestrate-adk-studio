@@ -67,17 +67,43 @@ export interface Tool {
   name: string;
   displayName?: string;
   description?: string;
-  type?: 'python' | 'openapi' | 'mcp' | 'custom';
-  kind?: 'python' | 'openapi';
+  type?: 'python' | 'openapi' | 'mcp' | 'custom' | 'flow';
+  kind?: 'python' | 'openapi' | 'mcp' | 'flow';
   status?: 'draft' | 'live';
   version?: number;
   versionLabel?: number;
   toolkitId?: string;
   toolkitName?: string;
   parameters?: ToolParameter[];
+  inputSchema?: ToolSchema;
+  outputSchema?: ToolSchema;
+  input_schema?: ToolSchema;
+  output_schema?: ToolSchema;
+  connectionId?: string;
+  connectionName?: string;
+  connection_name?: string;
+  app_id?: string;
   createdBy?: string;
   createdOn?: string;
   updatedAt?: string;
+}
+
+export interface ToolSchema {
+  type?: string;
+  properties?: Record<string, ToolSchemaProperty>;
+  required?: string[];
+  description?: string;
+  additionalProperties?: boolean;
+}
+
+export interface ToolSchemaProperty {
+  type: string;
+  description?: string;
+  default?: unknown;
+  enum?: string[];
+  items?: ToolSchemaProperty;
+  properties?: Record<string, ToolSchemaProperty>;
+  required?: string[];
 }
 
 export interface ToolParameter {

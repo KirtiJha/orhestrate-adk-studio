@@ -16,12 +16,15 @@ import {
   Copy,
   Check,
   ChevronRight,
+  ChevronDown,
   Info,
   FileCode,
   Settings2,
   Tag,
   Layers,
-  Code,
+  FileInput,
+  FileOutput,
+  Link2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -81,10 +84,6 @@ import type { Tool } from "@/types/orchestrate";
 
 // Extended tool type for additional fields from API
 interface ExtendedTool extends Tool {
-  inputSchema?: Record<string, unknown>;
-  outputSchema?: Record<string, unknown>;
-  connectionId?: string;
-  connectionName?: string;
   pythonCode?: string;
   openApiSpec?: string;
 }
@@ -152,19 +151,50 @@ function ToolDetailSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const [inputSchemaExpanded, setInputSchemaExpanded] = useState(false);
+  const [outputSchemaExpanded, setOutputSchemaExpanded] = useState(false);
+
   if (!tool) return null;
 
-  const getTypeBadge = (type?: string, kind?: string) => {
-    const effectiveType = kind || type;
-    switch (effectiveType) {
+  // Detect tool type from various fields
+  const detectToolType = (): string => {
+    // Check explicit kind or type fields
+    if (tool.kind) return tool.kind;
+    if (tool.type) return tool.type;
+    
+    // Infer from name patterns
+    const name = tool.name?.toLowerCase() || '';
+    if (name.includes('_get_') || name.includes('_post_') || name.includes('_put_') || name.includes('_delete_')) {
+      return 'openapi';
+    }
+    
+    // Check if it has openapi-style description
+    if (tool.description?.toLowerCase().startsWith('operation:')) {
+      return 'openapi';
+    }
+    
+    // Check for toolkit association (MCP tools usually come from toolkits)
+    if (tool.toolkitId || tool.toolkitName) {
+      return 'mcp';
+    }
+    
+    return 'python'; // Default to python as most common
+  };
+
+  const effectiveType = detectToolType();
+
+  const getTypeBadge = (type: string) => {
+    switch (type) {
       case "python":
         return <Badge className="bg-purple-500/10 text-purple-600 border-purple-200">Python</Badge>;
       case "openapi":
         return <Badge className="bg-blue-500/10 text-blue-600 border-blue-200">OpenAPI</Badge>;
       case "mcp":
         return <Badge className="bg-green-500/10 text-green-600 border-green-200">MCP</Badge>;
+      case "flow":
+        return <Badge className="bg-orange-500/10 text-orange-600 border-orange-200">Flow</Badge>;
       default:
-        return <Badge variant="outline">{effectiveType || "Unknown"}</Badge>;
+        return <Badge variant="outline">{type || "Python"}</Badge>;
     }
   };
 
@@ -193,6 +223,76 @@ function ToolDetailSheet({
         );
     }
   };
+
+  // Get input schema from various possible field names
+  const inputSchema = tool.inputSchema || tool.input_schema;
+  const outputSchema = tool.outputSchema || tool.output_schema;
+
+  // Render schema properties
+  const renderSchemaProperties = (schema: Record<string, unknown> | undefined) => {
+    if (!schema) return null;
+    
+    const properties = (schema.properties || schema) as Record<string, unknown>;
+    const required = (schema.required || []) as string[];
+    
+    if (!properties || typeof properties !== 'object') return null;
+
+    return Object.entries(properties).map(([propName, propValue]) => {
+      const prop = propValue as Record<string, unknown>;
+      const isRequired = required.includes(propName);
+      const propType = prop.type as string || 'unknown';
+      const propDesc = prop.description as string;
+      const propDefault = prop.default;
+      const propEnum = prop.enum as string[] | undefined;
+
+      return (
+        <div key={propName} className="py-2 px-3 rounded-lg bg-muted/30">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <code className="text-sm font-medium text-primary">{propName}</code>
+            <Badge variant="outline" className="text-xs font-mono">
+              {propType}
+            </Badge>
+            {isRequired && (
+              <Badge className="text-xs bg-red-500/10 text-red-600 border-red-200">
+                Required
+              </Badge>
+            )}
+          </div>
+          {propDesc && (
+            <p className="text-xs text-muted-foreground mb-1">
+              {propDesc}
+            </p>
+          )}
+          {propDefault !== undefined && (
+            <p className="text-xs text-muted-foreground">
+              <span className="font-medium">Default:</span> {JSON.stringify(propDefault)}
+            </p>
+          )}
+          {propEnum && propEnum.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1">
+              <span className="text-xs text-muted-foreground">Enum:</span>
+              {propEnum.map((val) => (
+                <Badge key={val} variant="secondary" className="text-xs">
+                  {val}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    });
+  };
+
+  // Count schema properties
+  const countSchemaProperties = (schema: Record<string, unknown> | undefined): number => {
+    if (!schema) return 0;
+    const properties = (schema.properties || schema) as Record<string, unknown>;
+    if (!properties || typeof properties !== 'object') return 0;
+    return Object.keys(properties).filter(k => k !== 'type' && k !== 'required' && k !== 'description').length;
+  };
+
+  const inputPropsCount = countSchemaProperties(inputSchema as Record<string, unknown>);
+  const outputPropsCount = countSchemaProperties(outputSchema as Record<string, unknown>);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -225,7 +325,7 @@ function ToolDetailSheet({
                   <Tag className="h-3.5 w-3.5" />
                   <span className="text-xs font-medium">Type</span>
                 </div>
-                {getTypeBadge(tool.type, tool.kind)}
+                {getTypeBadge(effectiveType)}
               </div>
               <div className="p-3 rounded-lg bg-muted/50">
                 <div className="flex items-center gap-2 text-muted-foreground mb-1">
@@ -260,6 +360,28 @@ function ToolDetailSheet({
 
             <Separator />
 
+            {/* Connection */}
+            {(tool.connectionName || tool.connection_name || tool.app_id) && (
+              <>
+                <div className="space-y-3">
+                  <h4 className="text-sm font-semibold flex items-center gap-2">
+                    <Link2 className="h-4 w-4" />
+                    Connection
+                  </h4>
+                  <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                    <div className="flex items-center gap-2">
+                      <Link2 className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-sm">{tool.connectionName || tool.connection_name || tool.app_id}</span>
+                    </div>
+                    {tool.connectionId && (
+                      <CopyButton text={tool.connectionId} label="Copy connection ID" />
+                    )}
+                  </div>
+                </div>
+                <Separator />
+              </>
+            )}
+
             {/* Toolkit Association */}
             {tool.toolkitName && (
               <>
@@ -282,43 +404,92 @@ function ToolDetailSheet({
               </>
             )}
 
-            {/* Parameters */}
-            {tool.parameters && tool.parameters.length > 0 && (
+            {/* Input Schema / Arguments */}
+            {(inputSchema || (tool.parameters && tool.parameters.length > 0)) && (
               <>
-                <div className="space-y-3">
-                  <h4 className="text-sm font-semibold flex items-center gap-2">
-                    <Code className="h-4 w-4" />
-                    Parameters
-                    <Badge variant="secondary" className="ml-auto">
-                      {tool.parameters.length}
-                    </Badge>
-                  </h4>
-                  <div className="space-y-2">
-                    {tool.parameters.map((param, index) => (
-                      <div
-                        key={param.name || index}
-                        className="py-2 px-3 rounded-lg bg-muted/30"
-                      >
-                        <div className="flex items-center gap-2 mb-1">
-                          <code className="text-sm font-medium">{param.name}</code>
-                          <Badge variant="outline" className="text-xs">
-                            {param.type}
-                          </Badge>
-                          {param.required && (
-                            <Badge className="text-xs bg-red-500/10 text-red-600">
-                              Required
+                <Collapsible open={inputSchemaExpanded} onOpenChange={setInputSchemaExpanded}>
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-between p-0 h-auto hover:bg-transparent"
+                    >
+                      <h4 className="text-sm font-semibold flex items-center gap-2">
+                        <FileInput className="h-4 w-4" />
+                        Input Schema / Arguments
+                        <Badge variant="secondary" className="ml-2">
+                          {inputPropsCount || tool.parameters?.length || 0}
+                        </Badge>
+                      </h4>
+                      {inputSchemaExpanded ? (
+                        <ChevronDown className="h-4 w-4" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="mt-3 space-y-2">
+                    {inputSchema ? (
+                      renderSchemaProperties(inputSchema as Record<string, unknown>)
+                    ) : tool.parameters && tool.parameters.length > 0 ? (
+                      tool.parameters.map((param, index) => (
+                        <div
+                          key={param.name || index}
+                          className="py-2 px-3 rounded-lg bg-muted/30"
+                        >
+                          <div className="flex items-center gap-2 mb-1">
+                            <code className="text-sm font-medium text-primary">{param.name}</code>
+                            <Badge variant="outline" className="text-xs font-mono">
+                              {param.type}
                             </Badge>
+                            {param.required && (
+                              <Badge className="text-xs bg-red-500/10 text-red-600 border-red-200">
+                                Required
+                              </Badge>
+                            )}
+                          </div>
+                          {param.description && (
+                            <p className="text-xs text-muted-foreground">
+                              {param.description}
+                            </p>
                           )}
                         </div>
-                        {param.description && (
-                          <p className="text-xs text-muted-foreground">
-                            {param.description}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                      ))
+                    ) : (
+                      <p className="text-sm text-muted-foreground italic">No input parameters</p>
+                    )}
+                  </CollapsibleContent>
+                </Collapsible>
+                <Separator />
+              </>
+            )}
+
+            {/* Output Schema */}
+            {outputSchema && (
+              <>
+                <Collapsible open={outputSchemaExpanded} onOpenChange={setOutputSchemaExpanded}>
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-between p-0 h-auto hover:bg-transparent"
+                    >
+                      <h4 className="text-sm font-semibold flex items-center gap-2">
+                        <FileOutput className="h-4 w-4" />
+                        Output Schema
+                        <Badge variant="secondary" className="ml-2">
+                          {outputPropsCount}
+                        </Badge>
+                      </h4>
+                      {outputSchemaExpanded ? (
+                        <ChevronDown className="h-4 w-4" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="mt-3 space-y-2">
+                    {renderSchemaProperties(outputSchema as Record<string, unknown>)}
+                  </CollapsibleContent>
+                </Collapsible>
                 <Separator />
               </>
             )}
