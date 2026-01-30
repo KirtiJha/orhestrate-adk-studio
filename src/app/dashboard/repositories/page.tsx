@@ -76,7 +76,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { toast } from "sonner";
-import { useInstanceStore, useRepositoryStore } from "@/lib/store";
+import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { FolderBrowser } from "@/components/dashboard";
 import type { Repository, RepositoryComponent } from "@/types/orchestrate";
 
@@ -625,8 +625,8 @@ function RepositoryCard({
 }
 
 export default function RepositoriesPage() {
-  const { getActiveInstance } = useInstanceStore();
-  const activeInstance = getActiveInstance();
+  const { getActiveEnvironment } = useEnvironmentStore();
+  const activeEnv = getActiveEnvironment();
   const {
     repositories,
     addRepository,
@@ -708,7 +708,7 @@ export default function RepositoriesPage() {
   // Import selected components for a repository
   const handleImport = useCallback(
     async (repo: Repository) => {
-      if (!activeInstance || selectedComponents.size === 0) return;
+      if (!activeEnv?.apiKey || selectedComponents.size === 0) return;
 
       setIsImporting(true);
 
@@ -721,9 +721,9 @@ export default function RepositoriesPage() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-orchestrate-endpoint": activeInstance.apiEndpoint,
-            "x-orchestrate-apikey": activeInstance.apiKey,
-            "x-orchestrate-deployment": activeInstance.deploymentType || "cloud",
+            "x-orchestrate-endpoint": activeEnv.url,
+            "x-orchestrate-apikey": activeEnv.apiKey,
+            "x-orchestrate-deployment": activeEnv.type || "local",
           },
           body: JSON.stringify({
             repositoryPath: repo.path,
@@ -756,7 +756,7 @@ export default function RepositoriesPage() {
         clearSelection();
       }
     },
-    [activeInstance, selectedComponents, setIsImporting, clearSelection]
+    [activeEnv, selectedComponents, setIsImporting, clearSelection]
   );
 
   // Toggle component selection
@@ -782,7 +782,7 @@ export default function RepositoriesPage() {
       .forEach((c) => deselectComponent(c.path));
   };
 
-  if (!activeInstance) {
+  if (!activeEnv?.apiKey) {
     return (
       <div className="space-y-6">
         <div>
@@ -794,13 +794,13 @@ export default function RepositoriesPage() {
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
             <FolderGit2 className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No Instance Selected</h3>
+            <h3 className="text-lg font-semibold mb-2">No API Key Set</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-md">
-              Please select or add an Orchestrate instance to import from
+              Please set an API key for your environment to import from
               repositories.
             </p>
             <Button asChild>
-              <a href="/dashboard/instances">Manage Instances</a>
+              <a href="/dashboard/environments">Manage Environments</a>
             </Button>
           </CardContent>
         </Card>

@@ -3,25 +3,25 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useInstanceStore } from '@/lib/store';
+import { useEnvironmentStore } from '@/lib/store';
 import type { Agent, Tool, Toolkit, Connection, ApiResponse } from '@/types/orchestrate';
 
 /**
  * Get headers for authenticated Orchestrate API requests
  */
 function useOrchestrateHeaders(): HeadersInit | null {
-  const { getActiveInstance } = useInstanceStore();
-  const instance = getActiveInstance();
+  const { getActiveEnvironment } = useEnvironmentStore();
+  const env = getActiveEnvironment();
 
-  if (!instance) {
+  if (!env || !env.apiKey) {
     return null;
   }
 
   return {
     'Content-Type': 'application/json',
-    'x-orchestrate-endpoint': instance.apiEndpoint,
-    'x-orchestrate-apikey': instance.apiKey,
-    'x-orchestrate-deployment': instance.deploymentType || 'cloud',
+    'x-orchestrate-endpoint': env.url,
+    'x-orchestrate-apikey': env.apiKey,
+    'x-orchestrate-deployment': env.type || 'local',
   };
 }
 

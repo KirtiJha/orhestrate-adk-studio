@@ -14,20 +14,20 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { useInstanceStore } from "@/lib/store";
-import { InstanceSelector } from "./instance-selector";
+import { useEnvironmentStore } from "@/lib/store";
+import { EnvironmentSelector } from "./environment-selector";
 
 export function Header() {
   const { theme, setTheme } = useTheme();
-  const { getActiveInstance } = useInstanceStore();
-  const activeInstance = getActiveInstance();
+  const { getActiveEnvironment } = useEnvironmentStore();
+  const activeEnv = getActiveEnvironment();
 
   return (
     <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b bg-background px-6">
-      {/* Left side - Instance selector */}
+      {/* Left side - Environment selector */}
       <div className="flex items-center gap-4">
-        <InstanceSelector />
-        {activeInstance ? (
+        <EnvironmentSelector />
+        {activeEnv?.isConnected ? (
           <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-200">
             <Wifi className="h-3 w-3 mr-1" />
             Connected

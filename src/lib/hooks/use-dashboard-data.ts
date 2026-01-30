@@ -5,15 +5,15 @@
 
 import { useCallback } from 'react';
 import { useDashboardStore } from '@/lib/store/dashboard-store';
-import { useInstanceStore } from '@/lib/store/instance-store';
+import { useEnvironmentStore } from '@/lib/store/environment-store';
 
 interface FetchOptions {
   force?: boolean; // Force refresh even if cache is valid
 }
 
 export function useDashboardData() {
-  const { getActiveInstance } = useInstanceStore();
-  const activeInstance = getActiveInstance();
+  const { getActiveEnvironment } = useEnvironmentStore();
+  const activeEnv = getActiveEnvironment();
 
   const {
     // Data
@@ -55,14 +55,14 @@ export function useDashboardData() {
 
   // Build headers for API requests
   const getHeaders = useCallback((): HeadersInit | null => {
-    if (!activeInstance) return null;
+    if (!activeEnv || !activeEnv.apiKey) return null;
     return {
       'Content-Type': 'application/json',
-      'x-orchestrate-endpoint': activeInstance.apiEndpoint,
-      'x-orchestrate-apikey': activeInstance.apiKey,
-      'x-orchestrate-deployment': activeInstance.deploymentType || 'cloud',
+      'x-orchestrate-endpoint': activeEnv.url,
+      'x-orchestrate-apikey': activeEnv.apiKey,
+      'x-orchestrate-deployment': activeEnv.type || 'local',
     };
-  }, [activeInstance]);
+  }, [activeEnv]);
 
   // Fetch agents
   const fetchAgents = useCallback(async (options?: FetchOptions) => {
@@ -200,7 +200,7 @@ export function useDashboardData() {
 
   // Fetch all data
   const fetchAllData = useCallback(async (options?: FetchOptions) => {
-    if (!activeInstance) return;
+    if (!activeEnv?.apiKey) return;
     
     setInitializing(true);
     
@@ -214,7 +214,7 @@ export function useDashboardData() {
     
     setInitializing(false);
     setInitialized(true);
-  }, [activeInstance, fetchAgents, fetchTools, fetchToolkits, fetchConnections, setInitializing, setInitialized]);
+  }, [activeEnv, fetchAgents, fetchTools, fetchToolkits, fetchConnections, setInitializing, setInitialized]);
 
   // Refresh all data (force fetch)
   const refreshAllData = useCallback(() => {

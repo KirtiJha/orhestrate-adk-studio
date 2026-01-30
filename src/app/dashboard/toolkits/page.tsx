@@ -68,7 +68,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useInstanceStore } from "@/lib/store";
+import { useEnvironmentStore } from "@/lib/store";
 import { useCachedToolkits } from "@/lib/hooks/use-dashboard-data";
 import type { Toolkit } from "@/types/orchestrate";
 
@@ -382,8 +382,8 @@ function ToolkitDetailSheet({
 }
 
 export default function ToolkitsPage() {
-  const { getActiveInstance } = useInstanceStore();
-  const activeInstance = getActiveInstance();
+  const { getActiveEnvironment } = useEnvironmentStore();
+  const activeEnv = getActiveEnvironment();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -460,7 +460,7 @@ export default function ToolkitsPage() {
     setDetailsOpen(true);
   };
 
-  if (!activeInstance) {
+  if (!activeEnv?.apiKey) {
     return (
       <div className="space-y-6">
         <div>
@@ -472,13 +472,13 @@ export default function ToolkitsPage() {
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Package className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No Instance Selected</h3>
+            <h3 className="text-lg font-semibold mb-2">No API Key Set</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-md">
-              Please select or add an Orchestrate instance to view your
+              Please set an API key for your environment to view your
               toolkits.
             </p>
             <Button asChild>
-              <a href="/dashboard/instances">Manage Instances</a>
+              <a href="/dashboard/environments">Manage Environments</a>
             </Button>
           </CardContent>
         </Card>
@@ -493,7 +493,7 @@ export default function ToolkitsPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Toolkits</h1>
           <p className="text-muted-foreground mt-2">
-            View and manage toolkits in {activeInstance.name}
+            View and manage toolkits in {activeEnv.name}
           </p>
         </div>
         <div className="flex items-center gap-2">

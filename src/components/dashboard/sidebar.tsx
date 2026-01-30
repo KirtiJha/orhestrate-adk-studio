@@ -14,7 +14,7 @@ import {
   Download,
   Settings,
   ChevronLeft,
-  Server,
+  Globe,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -32,7 +32,7 @@ const navigation = [
     title: 'Overview',
     items: [
       { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-      { name: 'Instances', href: '/dashboard/instances', icon: Server },
+      { name: 'Environments', href: '/dashboard/environments', icon: Globe },
     ],
   },
   {

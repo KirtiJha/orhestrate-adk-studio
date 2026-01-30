@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Wrench, Package, Link2, Server, ArrowRight } from "lucide-react";
+import { Bot, Wrench, Package, Link2, Globe, ArrowRight } from "lucide-react";
 import { StatsCard } from "@/components/dashboard";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,21 +10,21 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { useInstanceStore, useDashboardStore } from "@/lib/store";
+import { useEnvironmentStore, useDashboardStore } from "@/lib/store";
 import Link from "next/link";
 
 export default function DashboardPage() {
-  const { instances, getActiveInstance } = useInstanceStore();
+  const { environments, getActiveEnvironment } = useEnvironmentStore();
   const { stats } = useDashboardStore();
-  const activeInstance = getActiveInstance();
+  const activeEnv = getActiveEnvironment();
 
   // Quick actions
   const quickActions = [
     {
-      title: "Add Instance",
+      title: "Add Environment",
       description: "Connect to an Orchestrate environment",
-      href: "/dashboard/instances/new",
-      icon: Server,
+      href: "/dashboard/environments",
+      icon: Globe,
     },
     {
       title: "Import Toolkit",
@@ -46,9 +46,9 @@ export default function DashboardPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
         <p className="text-muted-foreground mt-2">
-          {activeInstance
-            ? `Connected to ${activeInstance.name}`
-            : "Welcome to Orchestrate ADK Dashboard. Connect to an instance to get started."}
+          {activeEnv
+            ? `Active environment: ${activeEnv.name}`
+            : "Welcome to Orchestrate ADK Dashboard. Select an environment to get started."}
         </p>
       </div>
 
@@ -80,24 +80,24 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* No Instance Warning */}
-      {instances.length === 0 && (
+      {/* No API Key Warning */}
+      {!activeEnv?.apiKey && (
         <Card className="border-dashed">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Server className="h-5 w-5" />
-              No Orchestrate Instance Connected
+              <Globe className="h-5 w-5" />
+              No Environment Activated
             </CardTitle>
             <CardDescription>
-              Connect to an IBM watsonx Orchestrate instance to start managing
+              Set up an API key for your environment to start managing
               your agents, tools, and toolkits.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Link href="/dashboard/instances/new">
+            <Link href="/dashboard/environments">
               <Button>
-                <Server className="mr-2 h-4 w-4" />
-                Add Your First Instance
+                <Globe className="mr-2 h-4 w-4" />
+                Manage Environments
               </Button>
             </Link>
           </CardContent>

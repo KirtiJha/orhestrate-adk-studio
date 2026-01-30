@@ -2,17 +2,29 @@
  * Orchestrate ADK Dashboard - Type Definitions
  */
 
-// Environment types (ADK environments - like "local", "production", etc.)
+// Environment types - matches `orchestrate env list` output
+// Each environment represents a server/deployment you can connect to
 export interface OrchestrateEnvironment {
-  name: string;
-  url?: string;
-  type?: 'local' | 'ibm_iam' | 'mcsp' | 'mcsp_v1' | 'mcsp_v2' | 'cpd';
-  isActive: boolean;
-  isConnected?: boolean;
-  lastActivated?: string;
+  name: string;           // e.g., "local", "cio", "phase2"
+  url: string;            // e.g., "http://localhost:4321", "https://api.cio.watson-orchestrate.ibm.com"
+  type: 'local' | 'ibm_iam' | 'mcsp' | 'mcsp_v1' | 'mcsp_v2' | 'cpd';
+  apiKey?: string;        // API key for authentication
+  isActive: boolean;      // Is this the currently active environment?
+  isConnected?: boolean;  // Is the dashboard connected to this environment?
+  lastActivated?: string; // ISO timestamp of last activation
+  createdAt?: string;     // ISO timestamp when added
 }
 
-// Instance types (UI concept - maps to ADK environments)
+// Configuration for adding a new environment
+export interface EnvironmentConfig {
+  name: string;
+  url: string;
+  type: 'local' | 'ibm_iam' | 'mcsp' | 'mcsp_v1' | 'mcsp_v2' | 'cpd';
+  apiKey?: string;
+}
+
+// Legacy Instance types - kept for backward compatibility during migration
+// TODO: Remove after full migration to environments
 export interface OrchestrateInstance {
   id: string;
   name: string;
@@ -22,9 +34,7 @@ export interface OrchestrateInstance {
   entitlementKey?: string;
   deploymentType?: 'local' | 'cloud' | 'ibm_cloud' | 'aws' | 'cpd';
   authenticationType?: 'local' | 'ibm_iam' | 'mcsp' | 'cpd';
-  // Available environments for this instance
   environments?: OrchestrateEnvironment[];
-  // Currently active environment name
   activeEnvironment?: string;
   isConnected?: boolean;
   createdAt: string;

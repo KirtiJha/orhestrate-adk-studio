@@ -32,9 +32,10 @@ interface InstanceState {
   setEnvironmentConnected: (instanceId: string, envName: string, connected: boolean) => void;
 }
 
-// Default local environment
+// Default local environment - for legacy instance store
 const createDefaultLocalEnvironment = (): OrchestrateEnvironment => ({
   name: 'local',
+  url: 'http://localhost:4321',
   type: 'local',
   isActive: true,
   isConnected: false,
@@ -223,6 +224,27 @@ export const useInstanceStore = create<InstanceState>()(
         })),
         activeInstanceId: state.activeInstanceId,
       }),
+      // Migration: Ensure existing instances have environments array
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<InstanceState>;
+        const migratedInstances = (persisted.instances || []).map((instance) => {
+          // If instance doesn't have environments, add default local environment
+          if (!instance.environments || instance.environments.length === 0) {
+            return {
+              ...instance,
+              environments: [createDefaultLocalEnvironment()],
+              activeEnvironment: instance.activeEnvironment || 'local',
+            };
+          }
+          return instance;
+        });
+        
+        return {
+          ...currentState,
+          ...persisted,
+          instances: migratedInstances,
+        };
+      },
     },
   ),
 );

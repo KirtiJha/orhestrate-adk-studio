@@ -74,7 +74,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useInstanceStore } from "@/lib/store";
+import { useEnvironmentStore } from "@/lib/store";
 import { useCachedConnections } from "@/lib/hooks/use-dashboard-data";
 import type { Connection } from "@/types/orchestrate";
 
@@ -374,8 +374,8 @@ function ConnectionDetailSheet({
 }
 
 export default function ConnectionsPage() {
-  const { getActiveInstance } = useInstanceStore();
-  const activeInstance = getActiveInstance();
+  const { getActiveEnvironment } = useEnvironmentStore();
+  const activeEnv = getActiveEnvironment();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
@@ -479,7 +479,7 @@ export default function ConnectionsPage() {
     setDetailsOpen(true);
   };
 
-  if (!activeInstance) {
+  if (!activeEnv?.apiKey) {
     return (
       <div className="space-y-6">
         <div>
@@ -491,13 +491,13 @@ export default function ConnectionsPage() {
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Link2 className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No Instance Selected</h3>
+            <h3 className="text-lg font-semibold mb-2">No API Key Set</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-md">
-              Please select or add an Orchestrate instance to view your
+              Please set an API key for your environment to view your
               connections.
             </p>
             <Button asChild>
-              <a href="/dashboard/instances">Manage Instances</a>
+              <a href="/dashboard/environments">Manage Environments</a>
             </Button>
           </CardContent>
         </Card>
@@ -512,7 +512,7 @@ export default function ConnectionsPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Connections</h1>
           <p className="text-muted-foreground mt-2">
-            Manage external service connections in {activeInstance.name}
+            Manage external service connections in {activeEnv.name}
           </p>
         </div>
         <div className="flex items-center gap-2">
