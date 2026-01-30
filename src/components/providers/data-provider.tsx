@@ -5,9 +5,9 @@
  * Wraps the dashboard layout to ensure data is fetched once on load
  */
 
-import { useEffect, useRef, ReactNode } from "react";
+import { useEffect, useRef, ReactNode, useMemo } from "react";
 import { useDashboardData } from "@/lib/hooks/use-dashboard-data";
-import { useInstanceStore } from "@/lib/store";
+import { useEnvironmentStore } from "@/lib/store/environment-store";
 import { useDashboardStore } from "@/lib/store/dashboard-store";
 import { Loader2 } from "lucide-react";
 
@@ -16,10 +16,16 @@ interface DataProviderProps {
 }
 
 export function DataProvider({ children }: DataProviderProps) {
-  const { getActiveInstance } = useInstanceStore();
-  const activeInstance = getActiveInstance();
+  // Use reactive selectors for environment state
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnv = useMemo(
+    () => environments.find((e) => e.name === activeEnvironmentName),
+    [environments, activeEnvironmentName]
+  );
+  
   const fetchingRef = useRef(false);
-  const lastInstanceIdRef = useRef<string | null>(null);
+  const lastEnvKeyRef = useRef<string | null>(null);
   
   const { 
     isInitializing, 
@@ -29,30 +35,33 @@ export function DataProvider({ children }: DataProviderProps) {
   
   const { invalidateAllCaches } = useDashboardStore();
 
-  // Fetch all data when instance becomes available
+  // Create a key that changes when the environment connection state changes
+  const envKey = activeEnv ? `${activeEnv.name}-${activeEnv.apiKey || ''}-${activeEnv.isConnected}` : null;
+
+  // Fetch all data when environment becomes available or connection state changes
   useEffect(() => {
-    // Check if instance changed
-    const currentInstanceId = activeInstance?.id || null;
-    if (currentInstanceId !== lastInstanceIdRef.current) {
-      lastInstanceIdRef.current = currentInstanceId;
-      // Reset when instance changes
-      if (currentInstanceId) {
+    // Check if environment key changed (name, apiKey, or isConnected)
+    if (envKey !== lastEnvKeyRef.current) {
+      lastEnvKeyRef.current = envKey;
+      // Reset when environment changes
+      if (envKey && activeEnv?.isConnected && activeEnv?.apiKey) {
         invalidateAllCaches();
         fetchingRef.current = false;
       }
     }
 
-    // Only fetch if we have an instance and haven't started fetching yet
-    if (activeInstance && !isInitialized && !fetchingRef.current) {
+    // Only fetch if we have a connected environment with API key
+    const canFetch = activeEnv?.isConnected && activeEnv?.apiKey;
+    if (canFetch && !isInitialized && !fetchingRef.current) {
       fetchingRef.current = true;
       fetchAllData().finally(() => {
         // Keep fetchingRef true to prevent re-fetching
       });
     }
-  }, [activeInstance, isInitialized, fetchAllData, invalidateAllCaches]);
+  }, [activeEnv, envKey, isInitialized, fetchAllData, invalidateAllCaches]);
 
-  // Show loading indicator only on initial load
-  if (activeInstance && isInitializing && !isInitialized) {
+  // Show loading indicator only on initial load when connected
+  if (activeEnv?.isConnected && isInitializing && !isInitialized) {
     return (
       <div className="flex items-center justify-center h-[calc(100vh-4rem)]">
         <div className="flex flex-col items-center gap-4">

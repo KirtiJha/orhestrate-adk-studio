@@ -11,6 +11,7 @@ import {
   Copy,
   MoreHorizontal,
   Wifi,
+  WifiOff,
   Home,
   Cloud,
   Building2,
@@ -277,12 +278,14 @@ function EnvironmentCard({
   onDelete,
   onUpdateApiKey,
   onConnect,
+  onDisconnect,
 }: {
   env: OrchestrateEnvironment;
   onActivate: () => void;
   onDelete: () => void;
   onUpdateApiKey: (apiKey: string) => void;
   onConnect: () => Promise<void>;
+  onDisconnect: () => void;
 }) {
   const [showApiKeyDialog, setShowApiKeyDialog] = useState(false);
   const [apiKey, setApiKey] = useState("");
@@ -355,6 +358,12 @@ function EnvironmentCard({
                   <ExternalLink className="mr-2 h-4 w-4" />
                   Open URL
                 </DropdownMenuItem>
+                {env.isConnected && (
+                  <DropdownMenuItem onClick={onDisconnect}>
+                    <WifiOff className="mr-2 h-4 w-4" />
+                    Disconnect
+                  </DropdownMenuItem>
+                )}
                 {env.name !== "local" && (
                   <>
                     <DropdownMenuSeparator />
@@ -411,10 +420,15 @@ function EnvironmentCard({
             </div>
             <div className="flex items-center gap-2">
               {env.isConnected ? (
-                <Badge className="bg-green-500 hover:bg-green-600 text-white">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onDisconnect}
+                  className="h-7 text-green-600 border-green-600 hover:bg-green-50 hover:text-green-700"
+                >
                   <Wifi className="h-3 w-3 mr-1" />
                   Connected
-                </Badge>
+                </Button>
               ) : (
                 <Button
                   variant="outline"
@@ -619,6 +633,14 @@ export default function EnvironmentsPage() {
     }
   };
 
+  const handleDisconnect = (name: string) => {
+    updateEnvironment(name, { isConnected: false });
+    toast.success(`Disconnected from "${name}"`);
+    
+    // Invalidate dashboard caches since we're no longer connected
+    useDashboardStore.getState().invalidateAllCaches();
+  };
+
   const activeEnv = environments.find((e) => e.name === activeEnvironmentName);
   const otherEnvs = environments.filter((e) => e.name !== activeEnvironmentName);
   const [cliRefOpen, setCliRefOpen] = useState(false);
@@ -699,6 +721,7 @@ export default function EnvironmentsPage() {
             onDelete={() => handleDelete(activeEnv.name)}
             onUpdateApiKey={(apiKey) => handleUpdateApiKey(activeEnv.name, apiKey)}
             onConnect={() => handleConnect(activeEnv.name)}
+            onDisconnect={() => handleDisconnect(activeEnv.name)}
           />
         </div>
       )}
@@ -719,6 +742,7 @@ export default function EnvironmentsPage() {
                 onDelete={() => handleDelete(env.name)}
                 onUpdateApiKey={(apiKey) => handleUpdateApiKey(env.name, apiKey)}
                 onConnect={() => handleConnect(env.name)}
+                onDisconnect={() => handleDisconnect(env.name)}
               />
             ))}
           </div>
