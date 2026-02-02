@@ -9,24 +9,108 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'yaml';
+import * as crypto from 'crypto';
+import { execSync } from 'child_process';
 import type { RepositoryComponent, Repository } from '@/types/orchestrate';
 
 interface ScanRequest {
   folderPath: string;
 }
 
+// Git information interface
+interface GitInfo {
+  isGitRepo: boolean;
+  branch?: string;
+  remoteUrl?: string;
+  hasChanges?: boolean;
+  aheadBehind?: { ahead: number; behind: number };
+}
+
+/**
+ * Get git information for a repository
+ */
+function getGitInfo(folderPath: string): GitInfo {
+  try {
+    // Check if this is a git repository
+    const gitDir = path.join(folderPath, '.git');
+    if (!fs.existsSync(gitDir)) {
+      return { isGitRepo: false };
+    }
+
+    let branch: string | undefined;
+    let remoteUrl: string | undefined;
+    let hasChanges: boolean | undefined;
+    let aheadBehind: { ahead: number; behind: number } | undefined;
+
+    try {
+      // Get current branch
+      branch = execSync('git rev-parse --abbrev-ref HEAD', {
+        cwd: folderPath,
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
+    } catch {
+      // Ignore error - may be detached HEAD
+    }
+
+    try {
+      // Get remote URL
+      remoteUrl = execSync('git remote get-url origin', {
+        cwd: folderPath,
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
+    } catch {
+      // No remote configured
+    }
+
+    try {
+      // Check for uncommitted changes
+      const status = execSync('git status --porcelain', {
+        cwd: folderPath,
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
+      hasChanges = status.length > 0;
+    } catch {
+      // Ignore error
+    }
+
+    try {
+      // Get ahead/behind count compared to upstream
+      const revList = execSync('git rev-list --left-right --count @{upstream}...HEAD', {
+        cwd: folderPath,
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
+      const [behind, ahead] = revList.split('\t').map(Number);
+      if (!isNaN(behind) && !isNaN(ahead)) {
+        aheadBehind = { ahead, behind };
+      }
+    } catch {
+      // No upstream configured or other error
+    }
+
+    return {
+      isGitRepo: true,
+      branch,
+      remoteUrl,
+      hasChanges,
+      aheadBehind,
+    };
+  } catch {
+    return { isGitRepo: false };
+  }
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ParsedConfig = Record<string, any>;
-
-// Counter for generating unique IDs
-let idCounter = 0;
 
 /**
  * Generate a unique ID for a component
  */
 function generateComponentId(type: string, name: string): string {
-  idCounter++;
-  return `${type}-${name}-${idCounter}-${Date.now()}`;
+  return `${type}-${name}-${crypto.randomUUID()}`;
 }
 
 /**
@@ -725,12 +809,19 @@ export async function POST(request: NextRequest) {
     // Resolve dependencies - check which exist within the repo
     resolveDependencies(components);
 
+    // Get git information
+    const gitInfo = getGitInfo(folderPath);
+
     // Create repository object
     const repository: Repository = {
       id: Buffer.from(folderPath).toString('base64'),
       name: path.basename(folderPath),
       path: folderPath,
       type: 'local',
+      branch: gitInfo.branch || undefined,
+      remoteUrl: gitInfo.remoteUrl || undefined,
+      hasChanges: gitInfo.hasChanges,
+      aheadBehind: gitInfo.aheadBehind,
       addedAt: new Date().toISOString(),
       lastScanned: new Date().toISOString(),
       components,
@@ -739,6 +830,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: repository,
+      gitInfo: gitInfo.isGitRepo ? gitInfo : undefined,
     });
   } catch (error) {
     console.error('Error scanning repository:', error);

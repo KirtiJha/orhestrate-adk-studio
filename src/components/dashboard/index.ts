@@ -5,3 +5,7 @@ export { StatsCard } from './stats-card';
 export { DataTable, StatusBadge } from './data-table';
 export { FolderBrowser } from './folder-browser';
 export { ImportWizard } from './import-wizard';
+export { ActivityLog, ActivityLogSheet } from './activity-log';
+export { GlobalSearch } from './global-search';
+export { YamlEditor } from './yaml-editor';
+export { DiffView } from './diff-view';

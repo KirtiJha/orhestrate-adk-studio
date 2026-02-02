@@ -272,6 +272,9 @@ export interface Repository {
   addedAt?: string;
   lastScanned?: string;
   components: RepositoryComponent[];
+  // Git-specific info
+  hasChanges?: boolean;
+  aheadBehind?: { ahead: number; behind: number };
 }
 
 export interface RepositoryComponent {

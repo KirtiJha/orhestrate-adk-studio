@@ -15,6 +15,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useEnvironmentStore } from "@/lib/store";
 import { EnvironmentSelector } from "./environment-selector";
+import { ActivityLogSheet } from "./activity-log";
+import { GlobalSearch } from "./global-search";
 
 export function Header() {
   const { theme, setTheme } = useTheme();
@@ -65,6 +67,12 @@ export function Header() {
 
       {/* Right side - Actions */}
       <div className="flex items-center gap-2">
+        {/* Global Search */}
+        <GlobalSearch />
+
+        {/* Activity Log */}
+        <ActivityLogSheet />
+
         {/* Help dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

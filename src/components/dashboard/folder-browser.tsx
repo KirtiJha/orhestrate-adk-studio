@@ -137,16 +137,16 @@ export function FolderBrowser({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <FolderGit2 className="h-5 w-5" />
+      <DialogContent className="max-w-3xl w-full flex flex-col gap-4">
+        <DialogHeader className="w-full text-left">
+          <DialogTitle className="flex items-center gap-2 w-full">
+            <FolderGit2 className="h-5 w-5 shrink-0" />
             {title}
           </DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription className="text-left">{description}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-4 w-full flex-1">
           {/* Path Input */}
           <form onSubmit={handleManualPathSubmit} className="flex gap-2">
             <Input
@@ -161,7 +161,7 @@ export function FolderBrowser({
           </form>
 
           {/* Navigation Toolbar */}
-          <div className="flex items-center gap-2 border rounded-lg p-2 bg-muted/30">
+          <div className="flex items-center gap-2 border rounded-lg px-2 py-1.5 bg-muted/30">
             <Button
               variant="ghost"
               size="icon"
@@ -192,19 +192,19 @@ export function FolderBrowser({
             <div className="h-4 w-px bg-border mx-1" />
             
             {/* Breadcrumb */}
-            <div className="flex-1 flex items-center gap-1 overflow-x-auto text-sm">
+            <div className="flex-1 flex items-center gap-1 overflow-x-auto text-sm min-w-0">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => browsePath("/")}
-                className="h-7 px-2 text-muted-foreground hover:text-foreground"
+                className="h-7 px-2 text-muted-foreground hover:text-foreground shrink-0"
               >
                 /
               </Button>
               {pathParts.map((part, index) => {
                 const partPath = "/" + pathParts.slice(0, index + 1).join("/");
                 return (
-                  <div key={partPath} className="flex items-center">
+                  <div key={partPath} className="flex items-center shrink-0">
                     <ChevronRight className="h-3 w-3 text-muted-foreground" />
                     <Button
                       variant="ghost"
@@ -227,9 +227,9 @@ export function FolderBrowser({
 
           {/* ADK Project Indicator */}
           {isAdkProject && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-green-500/10 border border-green-500/20">
-              <CheckCircle className="h-5 w-5 text-green-500" />
-              <div className="flex-1">
+            <div className="flex items-center gap-3 px-3 py-2.5 rounded-lg bg-green-500/10 border border-green-500/20">
+              <CheckCircle className="h-5 w-5 text-green-500 shrink-0" />
+              <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-green-700 dark:text-green-400">
                   ADK Project Detected
                 </p>
@@ -237,7 +237,7 @@ export function FolderBrowser({
                   This folder contains ADK components (agents, tools, toolkits)
                 </p>
               </div>
-              <Badge variant="outline" className="text-green-600 border-green-500/30">
+              <Badge variant="outline" className="text-green-600 border-green-500/30 shrink-0">
                 Ready to Import
               </Badge>
             </div>
@@ -262,20 +262,20 @@ export function FolderBrowser({
                 <p className="text-sm">No subfolders found</p>
               </div>
             ) : (
-              <div className="p-2">
+              <div className="p-1">
                 {directories.map((dir) => (
                   <button
                     key={dir.path}
                     onClick={() => handleNavigate(dir.path)}
                     className={cn(
-                      "w-full flex items-center gap-3 p-2 rounded-lg text-left",
+                      "w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-left",
                       "hover:bg-accent transition-colors",
                       "focus:outline-none focus:ring-2 focus:ring-ring"
                     )}
                   >
                     <FolderOpen className="h-5 w-5 text-primary shrink-0" />
                     <span className="flex-1 truncate font-medium">{dir.name}</span>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                   </button>
                 ))}
               </div>
@@ -283,7 +283,7 @@ export function FolderBrowser({
           </ScrollArea>
 
           {/* Current Selection */}
-          <div className="p-3 rounded-lg bg-muted/50 border">
+          <div className="px-3 py-2.5 rounded-lg bg-muted/50 border">
             <p className="text-xs text-muted-foreground mb-1">Selected folder:</p>
             <p className="font-mono text-sm break-all">{currentPath || "None"}</p>
           </div>

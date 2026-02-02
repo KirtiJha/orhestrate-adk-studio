@@ -12,7 +12,6 @@ import {
   RefreshCw,
   Download,
   CheckCircle,
-  Clock,
   Package,
   Bot,
   Wrench,
@@ -22,11 +21,11 @@ import {
   ChevronDown,
   ChevronRight,
   Info,
-  FileCode,
   Settings,
   Layers,
   Copy,
   Check,
+  ArrowLeftRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,13 +53,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import {
   Table,
   TableBody,
@@ -77,7 +70,8 @@ import {
 } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
-import { FolderBrowser, ImportWizard } from "@/components/dashboard";
+import { useActivityStore } from "@/lib/store/activity-store";
+import { FolderBrowser, ImportWizard, DiffView } from "@/components/dashboard";
 import type { Repository, RepositoryComponent } from "@/types/orchestrate";
 
 // Component type configuration
@@ -310,108 +304,6 @@ function ComponentDetails({ component }: { component: RepositoryComponent }) {
   );
 }
 
-// Component row with collapsible details
-function ComponentRow({
-  component,
-  isSelected,
-  onToggle,
-  isExpanded,
-  onExpandToggle,
-}: {
-  component: RepositoryComponent;
-  isSelected: boolean;
-  onToggle: () => void;
-  isExpanded: boolean;
-  onExpandToggle: () => void;
-}) {
-  const typeConfig = componentTypeConfig[component.type];
-  const Icon = typeConfig.icon;
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "imported":
-        return (
-          <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
-            <CheckCircle className="h-3 w-3 mr-1" />
-            Imported
-          </Badge>
-        );
-      case "available":
-        return <Badge variant="secondary">Available</Badge>;
-      case "modified":
-        return (
-          <Badge className="bg-yellow-500/10 text-yellow-500 border-yellow-500/20">
-            <Clock className="h-3 w-3 mr-1" />
-            Modified
-          </Badge>
-        );
-      case "error":
-        return (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Badge className="bg-red-500/10 text-red-500 border-red-500/20">
-                  <AlertCircle className="h-3 w-3 mr-1" />
-                  Error
-                </Badge>
-              </TooltipTrigger>
-              {component.importError && (
-                <TooltipContent>
-                  <p className="max-w-xs">{component.importError}</p>
-                </TooltipContent>
-              )}
-            </Tooltip>
-          </TooltipProvider>
-        );
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  };
-
-  return (
-    <Collapsible open={isExpanded} onOpenChange={onExpandToggle}>
-      <div className="border rounded-lg hover:bg-muted/30 transition-colors overflow-hidden">
-        <div className="flex items-center p-3 gap-3 min-w-0">
-          <Checkbox
-            id={component.id}
-            checked={isSelected}
-            onCheckedChange={onToggle}
-            disabled={component.status === "imported"}
-            className="shrink-0"
-          />
-          
-          <CollapsibleTrigger asChild>
-            <button className="flex-1 flex items-center gap-3 text-left min-w-0 overflow-hidden">
-              <div className={`p-1.5 rounded-md shrink-0 ${typeConfig.bgColor}`}>
-                <Icon className={`h-4 w-4 ${typeConfig.color}`} />
-              </div>
-              <div className="flex-1 min-w-0 overflow-hidden">
-                <p className="font-medium truncate">
-                  {component.displayName || component.name}
-                </p>
-                {component.description && (
-                  <p className="text-xs text-muted-foreground line-clamp-1">
-                    {component.description}
-                  </p>
-                )}
-              </div>
-              <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
-            </button>
-          </CollapsibleTrigger>
-          
-          <div className="shrink-0">
-            {getStatusBadge(component.status)}
-          </div>
-        </div>
-        
-        <CollapsibleContent>
-          <ComponentDetails component={component} />
-        </CollapsibleContent>
-      </div>
-    </Collapsible>
-  );
-}
-
 // Repository card with components
 function RepositoryCard({
   repo,
@@ -424,7 +316,9 @@ function RepositoryCard({
   onImport,
   onRemove,
   onRescan,
+  onCompare,
   isImporting,
+  isRescanning,
 }: {
   repo: Repository;
   selectedComponents: Set<string>;
@@ -436,41 +330,47 @@ function RepositoryCard({
   onImport: () => void;
   onRemove: () => void;
   onRescan: () => void;
+  onCompare: (component: RepositoryComponent) => void;
   isImporting: boolean;
+  isRescanning?: boolean;
 }) {
   const [expandedComponents, setExpandedComponents] = useState<Set<string>>(new Set());
   const [isExpanded, setIsExpanded] = useState(true);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    new Set(['connection', 'tool', 'agent', 'toolkit'])
+    new Set()
   );
 
-  const toggleExpand = (path: string) => {
-    const newExpanded = new Set(expandedComponents);
-    if (newExpanded.has(path)) {
-      newExpanded.delete(path);
-    } else {
-      newExpanded.add(path);
-    }
-    setExpandedComponents(newExpanded);
-  };
+  const toggleComponentExpand = useCallback((componentId: string) => {
+    setExpandedComponents(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(componentId)) {
+        newSet.delete(componentId);
+      } else {
+        newSet.add(componentId);
+      }
+      return newSet;
+    });
+  }, []);
 
-  const toggleSection = (type: string) => {
-    const newSections = new Set(expandedSections);
-    if (newSections.has(type)) {
-      newSections.delete(type);
-    } else {
-      newSections.add(type);
-    }
-    setExpandedSections(newSections);
-  };
+  const toggleSectionExpand = useCallback((type: string) => {
+    setExpandedSections(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(type)) {
+        newSet.delete(type);
+      } else {
+        newSet.add(type);
+      }
+      return newSet;
+    });
+  }, []);
 
   // Group components by type
-  const groupedComponents = {
+  const groupedComponents = useMemo(() => ({
     connection: repo.components.filter(c => c.type === 'connection'),
     tool: repo.components.filter(c => c.type === 'tool'),
     agent: repo.components.filter(c => c.type === 'agent'),
     toolkit: repo.components.filter(c => c.type === 'toolkit'),
-  };
+  }), [repo.components]);
 
   const selectedCount = repo.components.filter(c => selectedComponents.has(c.id)).length;
   const availableCount = repo.components.filter(c => c.status !== 'imported').length;
@@ -479,225 +379,329 @@ function RepositoryCard({
 
   return (
     <Card className="overflow-hidden">
-      <Collapsible open={isExpanded} onOpenChange={setIsExpanded}>
-        <CardHeader className="pb-3">
-          <div className="flex items-start justify-between">
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-primary/10 mt-0.5">
-                <FolderGit2 className="h-5 w-5 text-primary" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <CardTitle className="text-lg">{repo.name}</CardTitle>
-                <CardDescription className="truncate mt-1">
-                  {repo.path}
-                </CardDescription>
-                <div className="flex items-center gap-3 mt-2">
-                  <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                    <GitBranch className="h-3.5 w-3.5" />
-                    <span>{repo.branch || "main"}</span>
-                  </div>
-                  <Badge variant="outline" className="capitalize text-xs">
-                    {repo.type}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {repo.components.length} components
-                  </span>
-                </div>
-              </div>
+      {/* Card Header */}
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-lg bg-primary/10 mt-0.5">
+              <FolderGit2 className="h-5 w-5 text-primary" />
             </div>
-            <div className="flex items-center gap-1">
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="icon">
-                  <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? '' : '-rotate-90'}`} />
-                </Button>
-              </CollapsibleTrigger>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon">
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={onRescan}>
-                    <RefreshCw className="mr-2 h-4 w-4" />
-                    Rescan Repository
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="text-red-600" onClick={onRemove}>
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Remove
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-
-          {/* Component type summary badges */}
-          <div className="flex flex-wrap gap-2 mt-3">
-            {(Object.keys(groupedComponents) as Array<keyof typeof groupedComponents>).map((type) => {
-              const count = groupedComponents[type].length;
-              if (count === 0) return null;
-              const config = componentTypeConfig[type];
-              return (
-                <Badge
-                  key={type}
-                  variant="outline"
-                  className={`${config.bgColor} ${config.borderColor} text-xs`}
-                >
-                  <config.icon className={`h-3 w-3 mr-1 ${config.color}`} />
-                  {count} {config.label}
-                </Badge>
-              );
-            })}
-          </div>
-        </CardHeader>
-
-        <CollapsibleContent>
-          <CardContent className="pt-0 max-w-full overflow-hidden">
-            {/* Action Bar with Import Order - Compact header */}
-            <div className="flex items-center justify-between gap-4 py-3 mb-4 border-b">
-              {/* Left side: Selection + Import Order hint */}
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="select-all"
-                    checked={allSelected}
-                    onCheckedChange={(checked) => {
-                      if (checked) {
-                        onSelectAll();
-                      } else {
-                        onDeselectAll();
-                      }
-                    }}
-                  />
-                  <label htmlFor="select-all" className="text-sm cursor-pointer select-none">
-                    {allSelected ? 'Deselect All' : someSelected ? `${selectedCount} selected` : 'Select All'}
-                  </label>
-                  {someSelected && !allSelected && (
-                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onDeselectAll}>
-                      Clear
-                    </Button>
-                  )}
-                </div>
-                
-                {/* Compact import order hint */}
+            <div className="min-w-0 flex-1">
+              <CardTitle className="text-lg">{repo.name}</CardTitle>
+              <CardDescription className="truncate mt-1">
+                {repo.path}
+              </CardDescription>
+              <div className="flex items-center gap-3 mt-2 flex-wrap">
+                {/* Git branch with status */}
                 <TooltipProvider>
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-help">
-                        <Info className="h-3.5 w-3.5 text-blue-500" />
-                        <span className="hidden sm:inline">Import order: Connections → Tools → Toolkits → Agents</span>
-                        <span className="sm:hidden">Order info</span>
+                      <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                        <GitBranch className="h-3.5 w-3.5" />
+                        <span>{repo.branch || "main"}</span>
+                        {repo.hasChanges && (
+                          <span className="w-2 h-2 rounded-full bg-yellow-500 animate-pulse" />
+                        )}
+                        {repo.aheadBehind && (repo.aheadBehind.ahead > 0 || repo.aheadBehind.behind > 0) && (
+                          <span className="text-xs font-mono">
+                            {repo.aheadBehind.ahead > 0 && `↑${repo.aheadBehind.ahead}`}
+                            {repo.aheadBehind.behind > 0 && `↓${repo.aheadBehind.behind}`}
+                          </span>
+                        )}
                       </div>
                     </TooltipTrigger>
-                    <TooltipContent side="bottom" className="max-w-xs">
-                      <p className="text-xs">Components are imported in dependency order: Connections first, then Tools, Toolkits, and finally Agents.</p>
+                    <TooltipContent>
+                      <div className="text-xs space-y-1">
+                        <p>Branch: {repo.branch || "main"}</p>
+                        {repo.hasChanges && <p className="text-yellow-500">• Uncommitted changes</p>}
+                        {repo.aheadBehind?.ahead ? <p className="text-green-500">• {repo.aheadBehind.ahead} commit(s) ahead</p> : null}
+                        {repo.aheadBehind?.behind ? <p className="text-orange-500">• {repo.aheadBehind.behind} commit(s) behind</p> : null}
+                        {repo.remoteUrl && <p className="text-muted-foreground truncate max-w-[200px]">{repo.remoteUrl}</p>}
+                      </div>
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
+                <Badge variant="outline" className="capitalize text-xs">
+                  {repo.type}
+                </Badge>
+                <span className="text-xs text-muted-foreground">
+                  {repo.components.length} components
+                </span>
               </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button 
+              variant="ghost" 
+              size="icon"
+              onClick={() => setIsExpanded(!isExpanded)}
+            >
+              <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? '' : '-rotate-90'}`} />
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" disabled={isRescanning}>
+                  {isRescanning ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <MoreHorizontal className="h-4 w-4" />
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={onRescan} disabled={isRescanning}>
+                  <RefreshCw className={`mr-2 h-4 w-4 ${isRescanning ? 'animate-spin' : ''}`} />
+                  {isRescanning ? 'Rescanning...' : 'Rescan Repository'}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-red-600" onClick={onRemove} disabled={isRescanning}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Remove
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
 
-              {/* Right side: Import button */}
-              <Button
-                onClick={onImport}
-                disabled={selectedCount === 0 || isImporting}
-                size="sm"
-                className="shrink-0"
+        {/* Component type summary badges */}
+        <div className="flex flex-wrap gap-2 mt-3">
+          {(Object.keys(groupedComponents) as Array<keyof typeof groupedComponents>).map((type) => {
+            const count = groupedComponents[type].length;
+            if (count === 0) return null;
+            const config = componentTypeConfig[type];
+            return (
+              <Badge
+                key={type}
+                variant="outline"
+                className={`${config.bgColor} ${config.borderColor} text-xs cursor-pointer hover:opacity-80`}
+                onClick={() => toggleSectionExpand(type)}
               >
-                {isImporting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Importing...
-                  </>
-                ) : (
-                  <>
-                    <Download className="mr-2 h-4 w-4" />
-                    Import ({selectedCount})
-                  </>
+                <config.icon className={`h-3 w-3 mr-1 ${config.color}`} />
+                {count} {config.label}
+              </Badge>
+            );
+          })}
+        </div>
+      </CardHeader>
+
+      {/* Card Content - Components */}
+      {isExpanded && (
+        <CardContent className="pt-0">
+          {/* Action Bar */}
+          <div className="flex items-center justify-between gap-4 py-3 mb-4 border-y">
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={`select-all-${repo.id}`}
+                  checked={allSelected}
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      onSelectAll();
+                    } else {
+                      onDeselectAll();
+                    }
+                  }}
+                />
+                <label htmlFor={`select-all-${repo.id}`} className="text-sm cursor-pointer select-none">
+                  {allSelected ? 'Deselect All' : someSelected ? `${selectedCount} selected` : 'Select All'}
+                </label>
+                {someSelected && !allSelected && (
+                  <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onDeselectAll}>
+                    Clear
+                  </Button>
                 )}
-              </Button>
-            </div>
-
-            {/* Components by category with collapsibles */}
-            <ScrollArea className="h-[420px]">
-              <div className="space-y-3 pr-4">
-                {(Object.keys(componentTypeConfig) as Array<keyof typeof componentTypeConfig>).map((type) => {
-                  const components = groupedComponents[type];
-                  if (components.length === 0) return null;
-                  
-                  const config = componentTypeConfig[type];
-                  const Icon = config.icon;
-                  const availableInType = components.filter(c => c.status !== 'imported');
-                  const selectedInType = components.filter(c => selectedComponents.has(c.id));
-                  const allTypeSelected = availableInType.length > 0 && 
-                    availableInType.every(c => selectedComponents.has(c.id));
-                  const isOpen = expandedSections.has(type);
-
-                  return (
-                    <Collapsible key={type} open={isOpen} onOpenChange={() => toggleSection(type)}>
-                      <div className={`rounded-lg border ${config.borderColor} overflow-hidden`}>
-                        {/* Section Header */}
-                        <div className={`flex items-center justify-between p-2.5 ${config.bgColor}`}>
-                          <CollapsibleTrigger asChild>
-                            <button className="flex items-center gap-2 min-w-0 flex-1 text-left">
-                              <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
-                              <Icon className={`h-4 w-4 shrink-0 ${config.color}`} />
-                              <span className="font-medium truncate">{config.label}</span>
-                              <Badge variant="secondary" className="ml-1 shrink-0">{components.length}</Badge>
-                            </button>
-                          </CollapsibleTrigger>
-                          
-                          {availableInType.length > 0 && (
-                            <div className="flex items-center gap-2 shrink-0 ml-2" onClick={e => e.stopPropagation()}>
-                              <span className="text-xs text-muted-foreground whitespace-nowrap">
-                                {selectedInType.length}/{availableInType.length}
-                              </span>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 px-2 text-xs"
-                                onClick={() => allTypeSelected ? onDeselectAllOfType(type) : onSelectAllOfType(type)}
-                              >
-                                {allTypeSelected ? 'Deselect' : 'Select All'}
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Section Content */}
-                        <CollapsibleContent>
-                          <div className="divide-y">
-                            {components.map((component) => (
-                              <ComponentRow
-                                key={component.id}
-                                component={component}
-                                isSelected={selectedComponents.has(component.id)}
-                                onToggle={() => onToggleComponent(component.id)}
-                                isExpanded={expandedComponents.has(component.id)}
-                                onExpandToggle={() => toggleExpand(component.id)}
-                              />
-                            ))}
-                          </div>
-                        </CollapsibleContent>
-                      </div>
-                    </Collapsible>
-                  );
-                })}
               </div>
-            </ScrollArea>
-
-            {/* Footer */}
-            <div className="flex items-center justify-between mt-4 pt-3 border-t">
-              <p className="text-xs text-muted-foreground">
-                Last scanned: {repo.lastScanned ? new Date(repo.lastScanned).toLocaleString() : "Never"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {selectedCount} of {availableCount} available components selected
-              </p>
+              
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-help">
+                      <Info className="h-3.5 w-3.5 text-blue-500" />
+                      <span className="hidden sm:inline">Import order: Connections → Tools → Toolkits → Agents</span>
+                    </div>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="max-w-xs">
+                    <p className="text-xs">Components are imported in dependency order.</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             </div>
-          </CardContent>
-        </CollapsibleContent>
-      </Collapsible>
+
+            <Button
+              onClick={onImport}
+              disabled={selectedCount === 0 || isImporting}
+              size="sm"
+            >
+              {isImporting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Importing...
+                </>
+              ) : (
+                <>
+                  <Download className="mr-2 h-4 w-4" />
+                  Import ({selectedCount})
+                </>
+              )}
+            </Button>
+          </div>
+
+          {/* Components by category - No ScrollArea, show all */}
+          <div className="space-y-4">
+            {(Object.keys(componentTypeConfig) as Array<keyof typeof componentTypeConfig>).map((type) => {
+              const components = groupedComponents[type];
+              if (components.length === 0) return null;
+              
+              const config = componentTypeConfig[type];
+              const Icon = config.icon;
+              const availableInType = components.filter(c => c.status !== 'imported');
+              const selectedInType = components.filter(c => selectedComponents.has(c.id));
+              const allTypeSelected = availableInType.length > 0 && 
+                availableInType.every(c => selectedComponents.has(c.id));
+              const isSectionOpen = expandedSections.has(type);
+
+              return (
+                <div key={type} className={`rounded-lg border ${config.borderColor} overflow-hidden`}>
+                  {/* Section Header */}
+                  <button 
+                    type="button"
+                    className={`w-full flex items-center justify-between p-3 ${config.bgColor} hover:opacity-90 transition-opacity`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSectionExpand(type);
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <ChevronRight className={`h-4 w-4 transition-transform ${isSectionOpen ? 'rotate-90' : ''}`} />
+                      <Icon className={`h-4 w-4 ${config.color}`} />
+                      <span className="font-medium">{config.label}</span>
+                      <Badge variant="secondary" className="ml-1">{components.length}</Badge>
+                    </div>
+                    
+                    {availableInType.length > 0 && (
+                      <div 
+                        className="flex items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="text-xs text-muted-foreground">
+                          {selectedInType.length}/{availableInType.length}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            allTypeSelected ? onDeselectAllOfType(type) : onSelectAllOfType(type);
+                          }}
+                        >
+                          {allTypeSelected ? 'Deselect' : 'Select All'}
+                        </Button>
+                      </div>
+                    )}
+                  </button>
+
+                  {/* Section Content - Component List */}
+                  {isSectionOpen && (
+                    <div className="divide-y">
+                      {components.map((component) => {
+                        const isComponentExpanded = expandedComponents.has(component.id);
+                        const compTypeConfig = componentTypeConfig[component.type];
+                        const CompIcon = compTypeConfig.icon;
+                        
+                        return (
+                          <div key={component.id} className="bg-background">
+                            {/* Component Row */}
+                            <div className="flex items-center gap-3 p-3">
+                              <div onClick={(e) => e.stopPropagation()}>
+                                <Checkbox
+                                  id={`checkbox-${component.id}`}
+                                  checked={selectedComponents.has(component.id)}
+                                  onCheckedChange={() => {
+                                    onToggleComponent(component.id);
+                                  }}
+                                  disabled={component.status === "imported"}
+                                />
+                              </div>
+                              
+                              <button 
+                                type="button"
+                                className="flex-1 flex items-center gap-3 text-left min-w-0"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleComponentExpand(component.id);
+                                }}
+                              >
+                                <div className={`p-1.5 rounded-md ${compTypeConfig.bgColor}`}>
+                                  <CompIcon className={`h-4 w-4 ${compTypeConfig.color}`} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="font-medium truncate">
+                                    {component.displayName || component.name}
+                                  </p>
+                                  {component.description && (
+                                    <p className="text-xs text-muted-foreground truncate">
+                                      {component.description}
+                                    </p>
+                                  )}
+                                </div>
+                                <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${isComponentExpanded ? 'rotate-90' : ''}`} />
+                              </button>
+                              
+                              {/* Compare button for imported */}
+                              {component.status === "imported" && (
+                                <TooltipProvider>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7"
+                                        onClick={() => onCompare(component)}
+                                      >
+                                        <ArrowLeftRight className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Compare with deployed</TooltipContent>
+                                  </Tooltip>
+                                </TooltipProvider>
+                              )}
+                              
+                              {/* Status Badge */}
+                              <Badge 
+                                variant={component.status === "imported" ? "default" : "secondary"}
+                                className={component.status === "imported" ? "bg-green-500/10 text-green-500 border-green-500/20" : ""}
+                              >
+                                {component.status === "imported" && <CheckCircle className="h-3 w-3 mr-1" />}
+                                {component.status === "imported" ? "Imported" : "Available"}
+                              </Badge>
+                            </div>
+                            
+                            {/* Component Details (Expanded) */}
+                            {isComponentExpanded && (
+                              <ComponentDetails component={component} />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Footer */}
+          <div className="flex items-center justify-between mt-4 pt-3 border-t">
+            <p className="text-xs text-muted-foreground">
+              Last scanned: {repo.lastScanned ? new Date(repo.lastScanned).toLocaleString() : "Never"}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {selectedCount} of {availableCount} available components selected
+            </p>
+          </div>
+        </CardContent>
+      )}
     </Card>
   );
 }
@@ -714,6 +718,7 @@ export default function RepositoriesPage() {
     repositories,
     addRepository,
     removeRepository,
+    updateRepository,
     selectedComponents,
     selectComponent,
     deselectComponent,
@@ -722,13 +727,87 @@ export default function RepositoriesPage() {
     setIsImporting,
   } = useRepositoryStore();
 
+  // Activity logging
+  const addActivity = useActivityStore((state) => state.addActivity);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [isScanning, setIsScanning] = useState(false);
+  const [rescanningRepoId, setRescanningRepoId] = useState<string | null>(null);
   const [folderPath, setFolderPath] = useState("");
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showFolderBrowser, setShowFolderBrowser] = useState(false);
   const [showImportWizard, setShowImportWizard] = useState(false);
   const [importingRepo, setImportingRepo] = useState<Repository | null>(null);
+
+  // Diff view state
+  const [showDiffView, setShowDiffView] = useState(false);
+  const [diffComponent, setDiffComponent] = useState<RepositoryComponent | null>(null);
+  const [localContent, setLocalContent] = useState("");
+  const [remoteContent, setRemoteContent] = useState("");
+  const [isLoadingDiff, setIsLoadingDiff] = useState(false);
+  const [diffError, setDiffError] = useState<string | undefined>();
+
+  // Handle compare component
+  const handleCompare = useCallback(async (component: RepositoryComponent) => {
+    if (!activeEnv?.apiKey) {
+      toast.error("Please configure an environment first");
+      return;
+    }
+
+    setDiffComponent(component);
+    setShowDiffView(true);
+    setIsLoadingDiff(true);
+    setDiffError(undefined);
+    setLocalContent("");
+    setRemoteContent("");
+
+    try {
+      // Fetch local file content
+      const localResponse = await fetch("/api/repositories/file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath: component.configFile }),
+      });
+
+      if (!localResponse.ok) {
+        throw new Error("Failed to read local file");
+      }
+
+      const localData = await localResponse.json();
+      setLocalContent(localData.content || "");
+
+      // Fetch remote content based on component type
+      const exportEndpoints: Record<string, string> = {
+        agent: `/api/orchestrate/agents/${component.name}/export`,
+        tool: `/api/orchestrate/tools/${component.name}/export`,
+        toolkit: `/api/orchestrate/toolkits/${component.name}/export`,
+        connection: `/api/orchestrate/connections/${component.name}/export`,
+      };
+
+      const endpoint = exportEndpoints[component.type];
+      if (endpoint) {
+        const remoteResponse = await fetch(endpoint, {
+          headers: {
+            "x-orchestrate-endpoint": activeEnv.url,
+            "x-orchestrate-apikey": activeEnv.apiKey,
+            "x-orchestrate-deployment": activeEnv.type || "local",
+          } as HeadersInit,
+        });
+
+        if (remoteResponse.ok) {
+          const remoteData = await remoteResponse.text();
+          setRemoteContent(remoteData);
+        } else {
+          // Remote component might not exist or has different name
+          setRemoteContent("# Component not found in remote environment");
+        }
+      }
+    } catch (error) {
+      setDiffError(error instanceof Error ? error.message : "Failed to load content for comparison");
+    } finally {
+      setIsLoadingDiff(false);
+    }
+  }, [activeEnv]);
 
   // Handle folder selection from browser
   const handleFolderSelect = (path: string) => {
@@ -778,17 +857,105 @@ export default function RepositoriesPage() {
       addRepository(repo);
       setShowAddDialog(false);
       setFolderPath("");
+      
+      // Log scan activity
+      addActivity({
+        type: 'scan',
+        componentType: 'repository',
+        componentName: repo.name,
+        status: 'success',
+        message: `Found ${repo.components.length} components`,
+        details: {
+          path: repo.path,
+          connections: repo.components.filter(c => c.type === 'connection').length,
+          tools: repo.components.filter(c => c.type === 'tool').length,
+          toolkits: repo.components.filter(c => c.type === 'toolkit').length,
+          agents: repo.components.filter(c => c.type === 'agent').length,
+        },
+      });
+
       toast.success(`Found ${repo.components.length} components`, {
         description: `Repository "${repo.name}" added successfully`,
       });
     } catch (error) {
+      // Log failed scan
+      addActivity({
+        type: 'scan',
+        componentType: 'repository',
+        componentName: folderPath.trim().split('/').pop() || 'Unknown',
+        status: 'error',
+        error: error instanceof Error ? error.message : "Unknown error",
+        details: { path: folderPath.trim() },
+      });
+
       toast.error("Scan failed", {
         description: error instanceof Error ? error.message : "Unknown error",
       });
     } finally {
       setIsScanning(false);
     }
-  }, [folderPath, addRepository]);
+  }, [folderPath, addRepository, addActivity]);
+
+  // Rescan an existing repository
+  const handleRescan = useCallback(async (repo: Repository) => {
+    setRescanningRepoId(repo.id);
+
+    try {
+      const response = await fetch("/api/repositories/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderPath: repo.path }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Failed to rescan folder");
+      }
+
+      // Update repository with new scan results
+      updateRepository(repo.id, {
+        components: data.data.components,
+        lastScanned: new Date().toISOString(),
+      });
+
+      // Log rescan activity
+      addActivity({
+        type: 'scan',
+        componentType: 'repository',
+        componentName: repo.name,
+        status: 'success',
+        message: `Found ${data.data.components.length} components`,
+        details: {
+          path: repo.path,
+          connections: data.data.components.filter((c: RepositoryComponent) => c.type === 'connection').length,
+          tools: data.data.components.filter((c: RepositoryComponent) => c.type === 'tool').length,
+          toolkits: data.data.components.filter((c: RepositoryComponent) => c.type === 'toolkit').length,
+          agents: data.data.components.filter((c: RepositoryComponent) => c.type === 'agent').length,
+        },
+      });
+
+      toast.success(`Rescanned "${repo.name}"`, {
+        description: `Found ${data.data.components.length} components`,
+      });
+    } catch (error) {
+      // Log failed rescan
+      addActivity({
+        type: 'scan',
+        componentType: 'repository',
+        componentName: repo.name,
+        status: 'error',
+        error: error instanceof Error ? error.message : "Unknown error",
+        details: { path: repo.path },
+      });
+
+      toast.error("Rescan failed", {
+        description: error instanceof Error ? error.message : "Unknown error",
+      });
+    } finally {
+      setRescanningRepoId(null);
+    }
+  }, [updateRepository, addActivity]);
 
   // Open import wizard for a repository
   const handleOpenImportWizard = useCallback(
@@ -860,6 +1027,39 @@ export default function RepositoriesPage() {
   const deselectAllInRepo = (repo: Repository) => {
     repo.components.forEach((c) => deselectComponent(c.id));
   };
+
+  // Get all selected components with their repository info
+  const getSelectedComponentsWithRepos = useMemo(() => {
+    const components: Array<{ component: RepositoryComponent; repo: Repository }> = [];
+    repositories.forEach((repo) => {
+      repo.components.forEach((component) => {
+        if (selectedComponents.has(component.id)) {
+          components.push({ component, repo });
+        }
+      });
+    });
+    return components;
+  }, [repositories, selectedComponents]);
+
+  // Batch import all selected components
+  const handleBatchImport = useCallback(() => {
+    // Find the first repository with selected components to use for import wizard
+    const firstRepoWithSelected = repositories.find((repo) =>
+      repo.components.some((c) => selectedComponents.has(c.id))
+    );
+    
+    if (firstRepoWithSelected && activeEnv?.apiKey) {
+      setImportingRepo(firstRepoWithSelected);
+      setShowImportWizard(true);
+    }
+  }, [repositories, selectedComponents, activeEnv]);
+
+  // Count total selected across all repos
+  const totalSelected = selectedComponents.size;
+  const totalAvailable = repositories.reduce(
+    (acc, repo) => acc + repo.components.filter((c) => c.status !== 'imported').length,
+    0
+  );
 
   if (!activeEnv?.apiKey) {
     return (
@@ -986,8 +1186,8 @@ export default function RepositoriesPage() {
         </Dialog>
       </div>
 
-      {/* Search */}
-      <div className="flex items-center gap-4">
+      {/* Search and Actions */}
+      <div className="flex items-center justify-between gap-4">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -997,6 +1197,39 @@ export default function RepositoriesPage() {
             className="pl-9"
           />
         </div>
+
+        {/* Batch import action bar */}
+        {totalSelected > 0 && (
+          <div className="flex items-center gap-3 px-4 py-2 bg-primary/5 border border-primary/20 rounded-lg">
+            <Badge variant="secondary" className="font-mono">
+              {totalSelected} selected
+            </Badge>
+            <Button
+              size="sm"
+              onClick={handleBatchImport}
+              disabled={isImporting}
+            >
+              {isImporting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Importing...
+                </>
+              ) : (
+                <>
+                  <Download className="mr-2 h-4 w-4" />
+                  Import Selected
+                </>
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={clearSelection}
+            >
+              Clear
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Repositories */}
@@ -1029,11 +1262,10 @@ export default function RepositoriesPage() {
               onDeselectAll={() => deselectAllInRepo(repo)}
               onImport={() => handleOpenImportWizard(repo)}
               onRemove={() => removeRepository(repo.id)}
-              onRescan={() => {
-                // TODO: Implement rescan
-                toast.info("Rescan coming soon");
-              }}
+              onRescan={() => handleRescan(repo)}
+              onCompare={handleCompare}
               isImporting={isImporting}
+              isRescanning={rescanningRepoId === repo.id}
             />
           ))}
         </div>
@@ -1065,6 +1297,21 @@ export default function RepositoriesPage() {
           onImportComplete={handleImportComplete}
         />
       )}
+
+      {/* Diff View Dialog */}
+      <DiffView
+        open={showDiffView}
+        onOpenChange={setShowDiffView}
+        title={`Compare: ${diffComponent?.displayName || diffComponent?.name || 'Component'}`}
+        description="Compare local file with deployed version in Orchestrate"
+        localContent={localContent}
+        remoteContent={remoteContent}
+        localLabel={diffComponent?.name || 'Local'}
+        remoteLabel="Orchestrate"
+        isLoading={isLoadingDiff}
+        error={diffError}
+        onRefresh={() => diffComponent && handleCompare(diffComponent)}
+      />
     </div>
   );
 }

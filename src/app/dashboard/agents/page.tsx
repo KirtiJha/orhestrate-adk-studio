@@ -38,6 +38,7 @@ import {
   Globe,
   User,
   Download,
+  FileCode,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -115,6 +117,8 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedAgents, useCachedTools, invalidateAgentsCache } from "@/lib/hooks/use-dashboard-data";
+import { useActivityLogger } from "@/hooks/use-activity-logger";
+import { YamlEditor } from "@/components/dashboard";
 import type { Agent, AgentTool, Tool, KnowledgeBase } from "@/types/orchestrate";
 
 // Extended agent type to handle various API response fields
@@ -413,6 +417,7 @@ interface AgentDetailSheetProps {
   onDeploy: (agent: ExtendedAgent) => void;
   onUndeploy: (agent: ExtendedAgent) => void;
   onExport: (agent: ExtendedAgent) => void;
+  onViewYaml: (agent: ExtendedAgent) => void;
   isDeploying: boolean;
   isExporting: boolean;
 }
@@ -429,6 +434,7 @@ function AgentDetailSheet({
   onDeploy,
   onUndeploy,
   onExport,
+  onViewYaml,
   isDeploying,
   isExporting,
 }: AgentDetailSheetProps) {
@@ -958,6 +964,13 @@ function AgentDetailSheet({
         <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
           <Button 
             variant="outline"
+            onClick={() => onViewYaml(agent)}
+          >
+            <FileCode className="mr-2 h-4 w-4" />
+            YAML
+          </Button>
+          <Button 
+            variant="outline"
             onClick={() => onExport(agent)}
             disabled={isExporting}
           >
@@ -1023,6 +1036,9 @@ export default function AgentsPage() {
     [environments, activeEnvironmentName]
   );
 
+  // Activity logger for tracking operations
+  const { logDelete, logDeploy, logExport } = useActivityLogger({ componentType: 'agent' });
+
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [kindFilter, setKindFilter] = useState<string>("all");
@@ -1034,6 +1050,18 @@ export default function AgentsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeploying, setIsDeploying] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+
+  // Bulk selection state
+  const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(new Set());
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+
+  // YAML editor state
+  const [yamlEditorOpen, setYamlEditorOpen] = useState(false);
+  const [yamlContent, setYamlContent] = useState("");
+  const [yamlAgent, setYamlAgent] = useState<ExtendedAgent | null>(null);
+  const [isLoadingYaml, setIsLoadingYaml] = useState(false);
+  const [yamlError, setYamlError] = useState<string | undefined>();
 
   // Use cached agents data from dashboard store
   const {
@@ -1161,20 +1189,41 @@ export default function AgentsPage() {
 
       if (result.success) {
         toast.success(`Agent "${agentToDelete.displayName || agentToDelete.name}" deleted successfully`);
+        logDelete(
+          agentToDelete.displayName || agentToDelete.name,
+          true,
+          'Agent deleted successfully',
+          undefined,
+          { componentId: agentToDelete.id, environment: activeEnv.name }
+        );
         invalidateAgentsCache();
         refetch();
       } else {
         toast.error(result.error || "Failed to delete agent");
+        logDelete(
+          agentToDelete.displayName || agentToDelete.name,
+          false,
+          undefined,
+          result.error || "Failed to delete agent",
+          { componentId: agentToDelete.id, environment: activeEnv.name }
+        );
       }
     } catch (error) {
       toast.error("Failed to delete agent");
+      logDelete(
+        agentToDelete.displayName || agentToDelete.name,
+        false,
+        undefined,
+        error instanceof Error ? error.message : "Failed to delete agent",
+        { componentId: agentToDelete.id, environment: activeEnv.name }
+      );
       console.error("Delete error:", error);
     } finally {
       setIsDeleting(false);
       setDeleteDialogOpen(false);
       setAgentToDelete(null);
     }
-  }, [agentToDelete, activeEnv, refetch]);
+  }, [agentToDelete, activeEnv, refetch, logDelete]);
 
   const handleDeploy = useCallback(async (agent: ExtendedAgent) => {
     if (!activeEnv || !activeEnv.apiKey) return;
@@ -1195,19 +1244,40 @@ export default function AgentsPage() {
 
       if (result.success) {
         toast.success(`Agent "${agent.displayName || agent.name}" deployed to live environment`);
+        logDeploy(
+          agent.displayName || agent.name,
+          true,
+          'Deployed to live environment',
+          undefined,
+          { componentId: agent.id, environment: activeEnv.name }
+        );
         invalidateAgentsCache();
         refetch();
         setDetailsOpen(false);
       } else {
         toast.error(result.error || "Failed to deploy agent");
+        logDeploy(
+          agent.displayName || agent.name,
+          false,
+          undefined,
+          result.error || "Failed to deploy agent",
+          { componentId: agent.id, environment: activeEnv.name }
+        );
       }
     } catch (error) {
       toast.error("Failed to deploy agent. This feature may not be available on Developer Edition.");
+      logDeploy(
+        agent.displayName || agent.name,
+        false,
+        undefined,
+        "Failed to deploy - may not be available on Developer Edition",
+        { componentId: agent.id, environment: activeEnv.name }
+      );
       console.error("Deploy error:", error);
     } finally {
       setIsDeploying(false);
     }
-  }, [activeEnv, refetch]);
+  }, [activeEnv, refetch, logDeploy]);
 
   const handleUndeploy = useCallback(async (agent: ExtendedAgent) => {
     if (!activeEnv || !activeEnv.apiKey) return;
@@ -1228,19 +1298,40 @@ export default function AgentsPage() {
 
       if (result.success) {
         toast.success(`Agent "${agent.displayName || agent.name}" undeployed from live environment`);
+        logDeploy(
+          agent.displayName || agent.name,
+          true,
+          'Undeployed from live environment',
+          undefined,
+          { componentId: agent.id, environment: activeEnv.name, details: { action: 'undeploy' } }
+        );
         invalidateAgentsCache();
         refetch();
         setDetailsOpen(false);
       } else {
         toast.error(result.error || "Failed to undeploy agent");
+        logDeploy(
+          agent.displayName || agent.name,
+          false,
+          undefined,
+          result.error || "Failed to undeploy agent",
+          { componentId: agent.id, environment: activeEnv.name, details: { action: 'undeploy' } }
+        );
       }
     } catch (error) {
       toast.error("Failed to undeploy agent");
+      logDeploy(
+        agent.displayName || agent.name,
+        false,
+        undefined,
+        error instanceof Error ? error.message : "Failed to undeploy agent",
+        { componentId: agent.id, environment: activeEnv.name, details: { action: 'undeploy' } }
+      );
       console.error("Undeploy error:", error);
     } finally {
       setIsDeploying(false);
     }
-  }, [activeEnv, refetch]);
+  }, [activeEnv, refetch, logDeploy]);
 
   const handleExport = useCallback(async (agent: ExtendedAgent) => {
     if (!activeEnv || !activeEnv.apiKey) return;
@@ -1277,13 +1368,149 @@ export default function AgentsPage() {
       window.URL.revokeObjectURL(url);
 
       toast.success(`Agent "${agent.displayName || agent.name}" exported successfully`);
+      logExport(
+        agent.displayName || agent.name,
+        true,
+        `Exported as ${filename}`,
+        undefined,
+        { componentId: agent.id, environment: activeEnv.name }
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to export agent");
+      logExport(
+        agent.displayName || agent.name,
+        false,
+        undefined,
+        error instanceof Error ? error.message : "Failed to export agent",
+        { componentId: agent.id, environment: activeEnv.name }
+      );
       console.error("Export error:", error);
     } finally {
       setIsExporting(false);
     }
+  }, [activeEnv, logExport]);
+
+  // Handle viewing agent YAML
+  const handleViewYaml = useCallback(async (agent: ExtendedAgent) => {
+    if (!activeEnv?.apiKey) return;
+
+    setYamlAgent(agent);
+    setYamlEditorOpen(true);
+    setIsLoadingYaml(true);
+    setYamlError(undefined);
+    setYamlContent("");
+
+    try {
+      const response = await fetch(`/api/orchestrate/agents/${agent.id}/export`, {
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+          "x-orchestrate-deployment": activeEnv.type || 'local',
+        } as HeadersInit,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to fetch agent YAML");
+      }
+
+      const text = await response.text();
+      setYamlContent(text);
+    } catch (error) {
+      setYamlError(error instanceof Error ? error.message : "Failed to load YAML");
+      console.error("YAML fetch error:", error);
+    } finally {
+      setIsLoadingYaml(false);
+    }
   }, [activeEnv]);
+
+  // Refresh YAML content
+  const handleRefreshYaml = useCallback(() => {
+    if (yamlAgent) {
+      handleViewYaml(yamlAgent);
+    }
+  }, [yamlAgent, handleViewYaml]);
+
+  // Bulk selection handlers
+  const toggleSelectAgent = useCallback((agentId: string) => {
+    setSelectedAgentIds((prev) => {
+      const newSet = new Set(prev);
+      if (newSet.has(agentId)) {
+        newSet.delete(agentId);
+      } else {
+        newSet.add(agentId);
+      }
+      return newSet;
+    });
+  }, []);
+
+  const selectAllAgents = useCallback(() => {
+    if (filteredAgents) {
+      setSelectedAgentIds(new Set(filteredAgents.map((a) => a.id)));
+    }
+  }, [filteredAgents]);
+
+  const deselectAllAgents = useCallback(() => {
+    setSelectedAgentIds(new Set());
+  }, []);
+
+  const handleBulkDelete = useCallback(async () => {
+    if (!activeEnv?.apiKey || selectedAgentIds.size === 0) return;
+
+    setIsBulkDeleting(true);
+    const toDelete = Array.from(selectedAgentIds);
+    let successCount = 0;
+    let failCount = 0;
+
+    for (const agentId of toDelete) {
+      try {
+        const agent = agents?.find((a) => a.id === agentId);
+        const response = await fetch(`/api/orchestrate/agents/${agentId}`, {
+          method: "DELETE",
+          headers: {
+            "x-orchestrate-endpoint": activeEnv.url,
+            "x-orchestrate-apikey": activeEnv.apiKey,
+          } as HeadersInit,
+        });
+
+        const result = await response.json();
+
+        if (result.success) {
+          successCount++;
+          logDelete(
+            agent?.displayName || agent?.name || agentId,
+            true,
+            'Deleted via bulk operation',
+            undefined,
+            { componentId: agentId, environment: activeEnv.name }
+          );
+        } else {
+          failCount++;
+          logDelete(
+            agent?.displayName || agent?.name || agentId,
+            false,
+            undefined,
+            result.error || "Failed to delete",
+            { componentId: agentId, environment: activeEnv.name }
+          );
+        }
+      } catch {
+        failCount++;
+      }
+    }
+
+    setBulkDeleteOpen(false);
+    setIsBulkDeleting(false);
+    setSelectedAgentIds(new Set());
+    invalidateAgentsCache();
+    refetch();
+
+    if (failCount === 0) {
+      toast.success(`Deleted ${successCount} agents`);
+    } else {
+      toast.warning(`Deleted ${successCount}, failed ${failCount}`);
+    }
+  }, [activeEnv, selectedAgentIds, agents, refetch, logDelete]);
 
   // Helper to get kind badge in table
   const getKindBadgeCompact = (kind?: string) => {
@@ -1480,12 +1707,50 @@ export default function AgentsPage() {
       {/* Agents Table */}
       <Card>
         <CardHeader>
-          <CardTitle>All Agents</CardTitle>
-          <CardDescription>
-            {isLoading
-              ? "Loading agents..."
-              : `${filteredAgents.length} agent${filteredAgents.length !== 1 ? "s" : ""} found`}
-          </CardDescription>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>All Agents</CardTitle>
+              <CardDescription>
+                {isLoading
+                  ? "Loading agents..."
+                  : `${filteredAgents.length} agent${filteredAgents.length !== 1 ? "s" : ""} found`}
+              </CardDescription>
+            </div>
+
+            {/* Bulk Actions */}
+            {selectedAgentIds.size > 0 && (
+              <div className="flex items-center gap-3 px-4 py-2 bg-primary/5 border border-primary/20 rounded-lg">
+                <Badge variant="secondary" className="font-mono">
+                  {selectedAgentIds.size} selected
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setBulkDeleteOpen(true)}
+                  disabled={isBulkDeleting}
+                >
+                  {isBulkDeleting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Delete Selected
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={deselectAllAgents}
+                >
+                  Clear
+                </Button>
+              </div>
+            )}
+          </div>
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -1496,11 +1761,24 @@ export default function AgentsPage() {
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[22%]">Name</TableHead>
-                  <TableHead className="w-[12%]">LLM</TableHead>
-                  <TableHead className="w-[7%]">Tools</TableHead>
-                  <TableHead className="w-[6%]">KB</TableHead>
-                  <TableHead className="w-[14%]">Features</TableHead>
+                  <TableHead className="w-[3%]">
+                    <Checkbox
+                      checked={filteredAgents.length > 0 && selectedAgentIds.size === filteredAgents.length}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          selectAllAgents();
+                        } else {
+                          deselectAllAgents();
+                        }
+                      }}
+                      aria-label="Select all"
+                    />
+                  </TableHead>
+                  <TableHead className="w-[21%]">Name</TableHead>
+                  <TableHead className="w-[11%]">LLM</TableHead>
+                  <TableHead className="w-[6%]">Tools</TableHead>
+                  <TableHead className="w-[5%]">KB</TableHead>
+                  <TableHead className="w-[13%]">Features</TableHead>
                   <TableHead className="w-[10%]">Status</TableHead>
                   <TableHead className="w-[10%]">Updated</TableHead>
                   <TableHead className="w-[5%]"></TableHead>
@@ -1509,7 +1787,7 @@ export default function AgentsPage() {
               <TableBody>
                 {filteredAgents.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8">
+                    <TableCell colSpan={9} className="text-center py-8">
                       <p className="text-muted-foreground">
                         {agents?.length === 0
                           ? "No agents found in this instance"
@@ -1521,9 +1799,16 @@ export default function AgentsPage() {
                   filteredAgents.map((agent) => (
                     <TableRow
                       key={agent.id}
-                      className="cursor-pointer hover:bg-muted/50"
+                      className={`cursor-pointer hover:bg-muted/50 ${selectedAgentIds.has(agent.id) ? 'bg-primary/5' : ''}`}
                       onClick={() => handleViewDetails(agent)}
                     >
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <Checkbox
+                          checked={selectedAgentIds.has(agent.id)}
+                          onCheckedChange={() => toggleSelectAgent(agent.id)}
+                          aria-label={`Select ${agent.displayName || agent.name}`}
+                        />
+                      </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <div className="p-1.5 rounded-md bg-primary/10 flex-shrink-0">
@@ -1658,6 +1943,10 @@ export default function AgentsPage() {
                               <Eye className="mr-2 h-4 w-4" />
                               View Details
                             </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleViewYaml(agent)}>
+                              <FileCode className="mr-2 h-4 w-4" />
+                              View YAML
+                            </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => navigator.clipboard.writeText(agent.name)}
                             >
@@ -1717,6 +2006,7 @@ export default function AgentsPage() {
         onDeploy={handleDeploy}
         onUndeploy={handleUndeploy}
         onExport={handleExport}
+        onViewYaml={handleViewYaml}
         isDeploying={isDeploying}
         isExporting={isExporting}
       />
@@ -1763,6 +2053,50 @@ export default function AgentsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Bulk Delete Confirmation Dialog */}
+      <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Multiple Agents</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete {selectedAgentIds.size} agent{selectedAgentIds.size !== 1 ? 's' : ''}?
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isBulkDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleBulkDelete}
+              disabled={isBulkDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isBulkDeleting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting {selectedAgentIds.size}...
+                </>
+              ) : (
+                `Delete ${selectedAgentIds.size} Agent${selectedAgentIds.size !== 1 ? 's' : ''}`
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* YAML Editor Dialog */}
+      <YamlEditor
+        open={yamlEditorOpen}
+        onOpenChange={setYamlEditorOpen}
+        title={`${yamlAgent?.displayName || yamlAgent?.name || 'Agent'} Configuration`}
+        description="View agent configuration in YAML format"
+        yaml={yamlContent}
+        isLoading={isLoadingYaml}
+        error={yamlError}
+        readOnly={true}
+        onRefresh={handleRefreshYaml}
+        fileName={`${yamlAgent?.name || 'agent'}.yaml`}
+      />
     </div>
   );
 }

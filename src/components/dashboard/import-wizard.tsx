@@ -48,6 +48,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useActivityStore, ComponentType as ActivityComponentType } from "@/lib/store/activity-store";
 import type {
   RepositoryComponent,
   ImportValidationResult,
@@ -144,6 +145,20 @@ export function ImportWizard({
   const [importResults, setImportResults] = useState<ImportResult[]>([]);
   const [currentImportIndex, setCurrentImportIndex] = useState(0);
 
+  // Activity logging
+  const addActivity = useActivityStore((state) => state.addActivity);
+
+  // Helper to map component type to activity component type
+  const mapComponentType = (type: string): ActivityComponentType => {
+    const typeMap: Record<string, ActivityComponentType> = {
+      connection: 'connection',
+      tool: 'tool',
+      toolkit: 'toolkit',
+      agent: 'agent',
+    };
+    return typeMap[type] || 'tool';
+  };
+
   // Reset state when dialog opens
   useEffect(() => {
     if (open) {
@@ -217,6 +232,21 @@ export function ImportWizard({
       });
 
       const data = await response.json();
+      
+      // Log activity
+      addActivity({
+        type: 'import',
+        componentType: mapComponentType(component.type),
+        componentName: component.name,
+        status: data.success ? 'success' : 'error',
+        message: data.message,
+        error: data.error,
+        details: { 
+          path: component.path,
+          repository: repositoryPath,
+        },
+      });
+
       return {
         componentName: component.name,
         componentType: component.type,
@@ -225,6 +255,19 @@ export function ImportWizard({
         error: data.error,
       };
     } catch (error) {
+      // Log failed activity
+      addActivity({
+        type: 'import',
+        componentType: mapComponentType(component.type),
+        componentName: component.name,
+        status: 'error',
+        error: error instanceof Error ? error.message : "Import failed",
+        details: { 
+          path: component.path,
+          repository: repositoryPath,
+        },
+      });
+
       return {
         componentName: component.name,
         componentType: component.type,
