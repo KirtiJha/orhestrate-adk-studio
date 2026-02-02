@@ -3,12 +3,19 @@
  * POST /api/orchestrate/agents/import
  * 
  * Accepts agent definition in YAML or JSON format
+ * 
+ * SECURITY:
+ * - Standard rate limiting (100 requests/minute)
+ * - Requires authenticated headers
+ * - Input validation on content
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate';
 import type { OrchestrateInstance } from '@/types/orchestrate';
 import * as yaml from 'yaml';
+import { withRateLimit, standardRateLimit } from '@/lib/security/rate-limit';
+import { sanitizeString } from '@/lib/security';
 
 function createInstance(request: NextRequest): OrchestrateInstance | null {
   const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
@@ -57,7 +64,7 @@ function parseAgentDefinition(content: string, format: string): Record<string, u
  * POST /api/orchestrate/agents/import
  * Import an agent from YAML/JSON definition
  */
-export async function POST(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
     const instance = createInstance(request);
 
@@ -78,12 +85,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Sanitize filename to prevent log injection
+    const safeFilename = filename ? sanitizeString(filename) : undefined;
+
     // Determine format from filename if provided
     let detectedFormat = format;
-    if (format === 'auto' && filename) {
-      if (filename.endsWith('.yaml') || filename.endsWith('.yml')) {
+    if (format === 'auto' && safeFilename) {
+      if (safeFilename.endsWith('.yaml') || safeFilename.endsWith('.yml')) {
         detectedFormat = 'yaml';
-      } else if (filename.endsWith('.json')) {
+      } else if (safeFilename.endsWith('.json')) {
         detectedFormat = 'json';
       }
     }
@@ -129,7 +139,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Agent "${agentPayload.name}" imported successfully`,
+      message: `Agent "${sanitizeString(agentPayload.name)}" imported successfully`,
       data: agent,
     });
   } catch (error) {
@@ -140,10 +150,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    // Sanitize error message in production
+    const errorMessage = process.env.NODE_ENV === 'production' 
+      ? 'Failed to import agent' 
+      : error instanceof Error ? error.message : 'Unknown error';
     return NextResponse.json(
-      { success: false, error: `Failed to import agent: ${errorMessage}` },
+      { success: false, error: errorMessage },
       { status: 500 }
     );
   }
 }
+
+export const POST = withRateLimit(handler, standardRateLimit);

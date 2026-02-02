@@ -1,6 +1,10 @@
 /**
  * Orchestrate API Client
  * Handles all communication with IBM watsonx Orchestrate REST API
+ * 
+ * SECURITY:
+ * - Logging sanitized to prevent credential exposure
+ * - API keys never logged, only masked versions
  */
 
 import type {
@@ -15,10 +19,38 @@ import type {
   Model,
   ModelListResponse,
 } from "@/types/orchestrate";
+import { maskApiKey } from "@/lib/security";
 
 // API version - Orchestrate API uses v1 for most endpoints
 const API_VERSION = "v1";
 const API_VERSION_V1 = "v1";
+
+/**
+ * Secure logger that sanitizes sensitive data
+ * In production, logs are minimized; in development, more verbose but sanitized
+ */
+const secureLog = {
+  info: (message: string, ...args: unknown[]) => {
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`[OrchestrateClient] ${message}`, ...args);
+    }
+  },
+  warn: (message: string, ...args: unknown[]) => {
+    console.warn(`[OrchestrateClient] ${message}`, ...args);
+  },
+  error: (message: string, error?: unknown) => {
+    // In production, don't log detailed errors that might contain sensitive data
+    if (process.env.NODE_ENV === 'production') {
+      console.error(`[OrchestrateClient] ${message}`);
+    } else {
+      // In development, log more but sanitize
+      const sanitizedError = error instanceof Error 
+        ? error.message.replace(/apikey[=:]\s*['"]?[\w-]+['"]?/gi, 'apikey=[REDACTED]')
+        : error;
+      console.error(`[OrchestrateClient] ${message}`, sanitizedError);
+    }
+  },
+};
 
 // Agent environment type (different from OrchestrateEnvironment)
 interface AgentEnvironment {
@@ -124,11 +156,11 @@ export class OrchestrateClient {
     
     if (!authUrl) {
       // For CPD or unknown auth types, try using API key directly
-      console.warn(`No auth URL for auth type ${this.authType}, using API key directly`);
+      secureLog.warn(`No auth URL for auth type ${this.authType}, using API key directly`);
       return this.apiKey;
     }
 
-    console.log(`[OrchestrateClient] Exchanging token via ${this.authType} at ${authUrl}`);
+    secureLog.info(`Exchanging token via ${this.authType}`);
 
     try {
       let response: Response;
@@ -161,10 +193,10 @@ export class OrchestrateClient {
       }
 
       const responseText = await response.text();
-      console.log(`[OrchestrateClient] Token exchange response status: ${response.status}`);
+      secureLog.info(`Token exchange response status: ${response.status}`);
 
       if (!response.ok) {
-        console.error(`[OrchestrateClient] Token exchange failed: ${responseText}`);
+        secureLog.error(`Token exchange failed with status ${response.status}`);
         throw new OrchestrateApiError(
           `Token exchange failed: ${responseText}`,
           response.status,
@@ -175,7 +207,7 @@ export class OrchestrateClient {
       try {
         tokenData = JSON.parse(responseText);
       } catch (parseError) {
-        console.error(`[OrchestrateClient] Failed to parse token response: ${responseText}`);
+        secureLog.error(`Failed to parse token response`);
         throw new OrchestrateApiError(
           `Invalid token response format`,
           500,
@@ -186,7 +218,7 @@ export class OrchestrateClient {
       const accessToken = tokenData.access_token || tokenData.token;
       
       if (!accessToken) {
-        console.error(`[OrchestrateClient] No access_token or token in response:`, tokenData);
+        secureLog.error(`No access_token or token in response`);
         throw new OrchestrateApiError(
           `Token exchange did not return access_token`,
           500,
@@ -199,13 +231,13 @@ export class OrchestrateClient {
       const expiresIn = tokenData.expires_in || 3600;
       this.tokenExpiry = new Date(Date.now() + (expiresIn - 60) * 1000);
       
-      console.log(`[OrchestrateClient] Token exchanged successfully, expires in ${expiresIn}s`);
+      secureLog.info(`Token exchanged successfully, expires in ${expiresIn}s`);
       return this.accessToken;
     } catch (error) {
       if (error instanceof OrchestrateApiError) {
         throw error;
       }
-      console.error(`[OrchestrateClient] Token exchange error:`, error);
+      secureLog.error(`Token exchange error`, error);
       throw new OrchestrateApiError(
         `Token exchange failed: ${error instanceof Error ? error.message : "Unknown error"}`,
         0,
@@ -237,7 +269,7 @@ export class OrchestrateClient {
     // URL format: {base_url}/{version}{path}
     // Example: https://api.cio.watson-orchestrate.ibm.com/instances/xxx/v1/orchestrate/agents
     const url = `${this.apiEndpoint}/${version}${path}`;
-    console.log(`[OrchestrateClient] ${method} ${url}`);
+    secureLog.info(`${method} ${path}`);
     const headers = await this.getHeaders();
 
     const options: RequestInit = {

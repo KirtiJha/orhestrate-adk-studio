@@ -3,10 +3,15 @@
  * 
  * Matches the CLI behavior of `orchestrate env list/add/activate`
  * Environments are global - one active at a time
+ * 
+ * SECURITY:
+ * - API keys are obfuscated before storage in localStorage
+ * - Keys are deobfuscated on read
  */
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, createJSONStorage, StateStorage } from "zustand/middleware";
 import type { OrchestrateEnvironment, EnvironmentConfig } from "@/types/orchestrate";
+import { obfuscateApiKey, deobfuscateApiKey } from "@/lib/security";
 
 interface EnvironmentState {
   environments: OrchestrateEnvironment[];
@@ -40,6 +45,78 @@ const createDefaultLocalEnvironment = (): OrchestrateEnvironment => ({
   isConnected: false,
   createdAt: new Date().toISOString(),
 });
+
+/**
+ * Obfuscate API keys in environments before storage
+ */
+function obfuscateEnvironments(envs: OrchestrateEnvironment[]): OrchestrateEnvironment[] {
+  return envs.map(env => ({
+    ...env,
+    apiKey: env.apiKey ? obfuscateApiKey(env.apiKey) : undefined,
+    // Mark as obfuscated so we know to deobfuscate on load
+    _obfuscated: env.apiKey ? true : undefined,
+  }));
+}
+
+/**
+ * Deobfuscate API keys in environments after loading from storage
+ */
+function deobfuscateEnvironments(envs: OrchestrateEnvironment[]): OrchestrateEnvironment[] {
+  return envs.map(env => {
+    // Only deobfuscate if marked as obfuscated
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if ((env as any)._obfuscated && env.apiKey) {
+      const deobfuscated = deobfuscateApiKey(env.apiKey);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { _obfuscated, ...rest } = env as any;
+      return {
+        ...rest,
+        apiKey: deobfuscated || env.apiKey, // Fall back to original if deobfuscation fails
+      };
+    }
+    return env;
+  });
+}
+
+/**
+ * Custom storage that obfuscates API keys before writing
+ */
+const secureStorage: StateStorage = {
+  getItem: (name: string): string | null => {
+    if (typeof window === 'undefined') return null;
+    const item = localStorage.getItem(name);
+    if (!item) return null;
+    
+    try {
+      // Parse and deobfuscate environments
+      const parsed = JSON.parse(item);
+      if (parsed.state?.environments) {
+        parsed.state.environments = deobfuscateEnvironments(parsed.state.environments);
+      }
+      return JSON.stringify(parsed);
+    } catch {
+      return item;
+    }
+  },
+  setItem: (name: string, value: string): void => {
+    if (typeof window === 'undefined') return;
+    
+    try {
+      // Parse and obfuscate environments before storage
+      const parsed = JSON.parse(value);
+      if (parsed.state?.environments) {
+        parsed.state.environments = obfuscateEnvironments(parsed.state.environments);
+      }
+      localStorage.setItem(name, JSON.stringify(parsed));
+    } catch {
+      localStorage.setItem(name, value);
+    }
+  },
+  removeItem: (name: string): void => {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(name);
+  },
+};
 
 export const useEnvironmentStore = create<EnvironmentState>()(
   persist(
@@ -162,6 +239,7 @@ export const useEnvironmentStore = create<EnvironmentState>()(
     }),
     {
       name: "orchestrate-environments",
+      storage: createJSONStorage(() => secureStorage),
       // Ensure local environment always exists on load
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<EnvironmentState>;

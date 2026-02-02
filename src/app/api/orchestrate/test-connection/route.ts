@@ -5,15 +5,20 @@
  * Accepts connection details via:
  * - Request body: { apiEndpoint, apiKey, deploymentType }
  * - OR Headers: x-orchestrate-endpoint, x-orchestrate-apikey, x-orchestrate-deployment
+ * 
+ * SECURITY:
+ * - Strict rate limiting (10 requests/minute) to prevent credential brute-forcing
+ * - Error messages sanitized in production
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { OrchestrateClient, OrchestrateApiError } from "@/lib/orchestrate";
 import type { OrchestrateInstance } from "@/types/orchestrate";
+import { withRateLimit, strictRateLimit } from "@/lib/security/rate-limit";
 
 type DeploymentType = OrchestrateInstance['deploymentType'];
 
-export async function POST(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
     // Try to get connection details from headers first (new method)
     const headerEndpoint = request.headers.get("x-orchestrate-endpoint");
@@ -60,18 +65,29 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error) {
-    console.error("Test connection error:", error);
+    // Don't log sensitive data
+    if (process.env.NODE_ENV === 'development') {
+      console.error("Test connection error:", error instanceof Error ? error.message : 'Unknown error');
+    }
     
     if (error instanceof OrchestrateApiError) {
       return NextResponse.json(
-        { success: false, error: error.message, details: error.details },
+        { 
+          success: false, 
+          error: error.message, 
+          // Don't include details in production
+          ...(process.env.NODE_ENV === 'development' && { details: error.details }),
+        },
         { status: error.statusCode || 500 },
       );
     }
 
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "Failed to test connection" },
+      { success: false, error: "Failed to test connection" },
       { status: 500 },
     );
   }
 }
+
+// Apply strict rate limiting to prevent brute force attacks
+export const POST = withRateLimit(handler, strictRateLimit);

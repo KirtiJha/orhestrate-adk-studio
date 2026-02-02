@@ -1,13 +1,18 @@
 /**
  * API Route: List Agents
  * GET /api/orchestrate/agents
+ * 
+ * SECURITY:
+ * - Rate limited (standard: 100 requests/minute)
+ * - Requires authenticated headers
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate';
 import type { OrchestrateInstance } from '@/types/orchestrate';
+import { withRateLimit, standardRateLimit } from '@/lib/security/rate-limit';
 
-export async function GET(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
     // Get instance details from headers (passed from client)
     const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
@@ -40,12 +45,6 @@ export async function GET(request: NextRequest) {
     const client = new OrchestrateClient(instance);
     const agents = await client.listAgents({ query, limit, offset, sort });
 
-    // Debug: Log first agent's structure to see available fields
-    if (agents && agents.length > 0) {
-      console.log('[Agents API] Sample agent response structure:', JSON.stringify(agents[0], null, 2));
-      console.log('[Agents API] Total agents:', agents.length);
-    }
-
     return NextResponse.json({
       success: true,
       data: agents,
@@ -64,3 +63,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withRateLimit(handler, standardRateLimit);
