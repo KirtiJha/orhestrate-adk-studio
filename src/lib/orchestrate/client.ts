@@ -12,6 +12,8 @@ import type {
   OrchestrateEnvironment,
   ApiResponse,
   KnowledgeBase,
+  Model,
+  ModelListResponse,
 } from "@/types/orchestrate";
 
 // API version - Orchestrate API uses v1 for most endpoints
@@ -869,6 +871,45 @@ export class OrchestrateClient {
     return this.request<KnowledgeBase>(
       "GET",
       `/orchestrate/knowledge-bases/${id}`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Delete a knowledge base by ID
+   * DELETE /v1/orchestrate/knowledge-bases/{id}
+   */
+  async deleteKnowledgeBase(id: string): Promise<void> {
+    return this.request<void>(
+      "DELETE",
+      `/orchestrate/knowledge-bases/${id}`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * List all models (including watsonx.ai, custom, and groq models)
+   * GET /v1/models
+   */
+  async listModels(): Promise<Model[]> {
+    return this.request<Model[]>(
+      "GET",
+      "/models",
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * List embeddings models
+   * GET /v1/models/list/embeddings
+   */
+  async listEmbeddingsModels(): Promise<ModelListResponse> {
+    return this.request<ModelListResponse>(
+      "GET",
+      "/models/list/embeddings",
       undefined,
       API_VERSION_V1,
     );

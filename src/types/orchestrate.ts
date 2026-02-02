@@ -367,13 +367,104 @@ export interface DashboardStats {
 export type ComponentEnvironment = 'draft' | 'live';
 
 // Knowledge Base types
+export interface KnowledgeBaseVectorIndex {
+  embeddings_model_name?: string;
+  chunk_size?: number;
+  chunk_overlap?: number;
+  status?: string;
+  status_msg?: string | null;
+  top_k?: number;
+  extraction_strategy?: string;
+}
+
+export interface KnowledgeBaseGenerationConfig {
+  prompt_instruction?: string;
+  max_docs_passed_to_llm?: number;
+  generated_response_length?: string;
+  display_text_no_results_found?: string;
+  display_text_connectivity_issue?: string;
+  idk_message?: string;
+  enabled?: boolean;
+}
+
+export interface KnowledgeBaseConversationalSearch {
+  language?: string;
+  index_config?: unknown[];
+  generation?: KnowledgeBaseGenerationConfig;
+  query_rewrite?: { enabled?: boolean };
+  confidence_thresholds?: {
+    retrieval_confidence_threshold?: string;
+    response_confidence_threshold?: string;
+  };
+  citations?: {
+    citation_title?: string;
+    citations_shown?: number;
+  };
+  hap_filtering?: {
+    output?: {
+      enabled?: boolean;
+      threshold?: number;
+    };
+  };
+  query_source?: string;
+  agent_query_description?: string;
+  supports_full_document?: boolean;
+}
+
+export interface KnowledgeBaseAgentReference {
+  id: string;
+  display_name: string;
+}
+
 export interface KnowledgeBase {
+  id: string;
+  tenant_id?: string;
+  name: string;
+  display_name?: string;
+  displayName?: string; // alias for display_name
+  description?: string;
+  prioritize_built_in_index?: boolean;
+  created_by?: string;
+  updated_at?: string;
+  updatedAt?: string; // alias for updated_at
+  createdAt?: string;
+  representation?: string;
+  status?: string;
+  documentCount?: number;
+  vector_index?: KnowledgeBaseVectorIndex;
+  conversational_search_tool?: KnowledgeBaseConversationalSearch;
+  agent_references?: KnowledgeBaseAgentReference[];
+}
+
+// Model types for LLM management
+export interface Model {
   id: string;
   name: string;
   displayName?: string;
   description?: string;
-  status?: string;
-  documentCount?: number;
+  modelType?: 'chat' | 'embedding';
+  isCustom?: boolean;
+  recommended?: boolean;
+  tags?: string[];
+  providerConfig?: Record<string, unknown>;
+  config?: Record<string, unknown>;
+  connectionId?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface ModelListEntry {
+  id?: string;
+  name: string;
+  label?: string;
+  description?: string;
+  isCustom?: boolean;
+  recommended?: boolean;
+  type?: string;
+  tags?: string[];
+  lifecycle?: Array<{ id: string; start_date: string }>;
+}
+
+export interface ModelListResponse {
+  resources: ModelListEntry[];
 }

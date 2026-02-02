@@ -15,6 +15,9 @@ import {
   Settings,
   ChevronLeft,
   Globe,
+  BookOpen,
+  Brain,
+  Radio,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -42,6 +45,9 @@ const navigation = [
       { name: 'Tools', href: '/dashboard/tools', icon: Wrench },
       { name: 'Toolkits', href: '/dashboard/toolkits', icon: Package },
       { name: 'Connections', href: '/dashboard/connections', icon: Link2 },
+      { name: 'Knowledge Bases', href: '/dashboard/knowledge-bases', icon: BookOpen },
+      { name: 'Models', href: '/dashboard/models', icon: Brain },
+      { name: 'Channels', href: '/dashboard/channels', icon: Radio },
     ],
   },
   {
