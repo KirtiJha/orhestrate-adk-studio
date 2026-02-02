@@ -900,6 +900,10 @@ export default function ConnectionsPage() {
                               <Copy className="mr-2 h-4 w-4" />
                               Copy ID
                             </DropdownMenuItem>
+                            <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleExport(connection); }}>
+                              <Download className="mr-2 h-4 w-4" />
+                              Export
+                            </DropdownMenuItem>
                             {connection.server_url && (
                               <DropdownMenuItem
                                 onClick={(e) => { e.stopPropagation(); window.open(connection.server_url, '_blank'); }}

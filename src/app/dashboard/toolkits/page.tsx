@@ -946,6 +946,10 @@ export default function ToolkitsPage() {
                           <Copy className="mr-2 h-4 w-4" />
                           Copy ID
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={(e) => { e.stopPropagation(); handleExport(toolkit); }}>
+                          <Download className="mr-2 h-4 w-4" />
+                          Export
+                        </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem className="text-red-600" onClick={(e) => e.stopPropagation()}>
                           <Trash2 className="mr-2 h-4 w-4" />

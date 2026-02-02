@@ -1664,6 +1664,10 @@ export default function AgentsPage() {
                               <Copy className="mr-2 h-4 w-4" />
                               Copy Name
                             </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => handleExport(agent)}>
+                              <Download className="mr-2 h-4 w-4" />
+                              Export
+                            </DropdownMenuItem>
                             {(!agent.kind || agent.kind === 'native') && (
                               <>
                                 <DropdownMenuSeparator />
