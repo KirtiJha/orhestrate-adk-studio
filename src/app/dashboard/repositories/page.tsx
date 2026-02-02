@@ -370,8 +370,8 @@ function ComponentRow({
 
   return (
     <Collapsible open={isExpanded} onOpenChange={onExpandToggle}>
-      <div className="border rounded-lg hover:bg-muted/30 transition-colors">
-        <div className="flex items-center p-3 gap-3">
+      <div className="border rounded-lg hover:bg-muted/30 transition-colors overflow-hidden">
+        <div className="flex items-center p-3 gap-3 min-w-0">
           <Checkbox
             id={component.path}
             checked={isSelected}
@@ -381,25 +381,27 @@ function ComponentRow({
           />
           
           <CollapsibleTrigger asChild>
-            <button className="flex-1 flex items-center gap-3 text-left min-w-0">
-              <div className={`p-1.5 rounded-md ${typeConfig.bgColor}`}>
+            <button className="flex-1 flex items-center gap-3 text-left min-w-0 overflow-hidden">
+              <div className={`p-1.5 rounded-md shrink-0 ${typeConfig.bgColor}`}>
                 <Icon className={`h-4 w-4 ${typeConfig.color}`} />
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 overflow-hidden">
                 <p className="font-medium truncate">
                   {component.displayName || component.name}
                 </p>
                 {component.description && (
-                  <p className="text-xs text-muted-foreground truncate">
+                  <p className="text-xs text-muted-foreground line-clamp-1">
                     {component.description}
                   </p>
                 )}
               </div>
-              <ChevronRight className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
+              <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
             </button>
           </CollapsibleTrigger>
           
-          {getStatusBadge(component.status)}
+          <div className="shrink-0">
+            {getStatusBadge(component.status)}
+          </div>
         </div>
         
         <CollapsibleContent>
