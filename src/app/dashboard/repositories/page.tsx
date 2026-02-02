@@ -551,11 +551,11 @@ function RepositoryCard({
         </CardHeader>
 
         <CollapsibleContent>
-          <CardContent className="pt-0">
-            {/* Action Bar - Sticky at top */}
-            <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm pb-3 mb-3 border-b">
-              <div className="flex items-center justify-between gap-4">
-                {/* Selection controls */}
+          <CardContent className="pt-0 max-w-full overflow-hidden">
+            {/* Action Bar with Import Order - Compact header */}
+            <div className="flex items-center justify-between gap-4 py-3 mb-4 border-b">
+              {/* Left side: Selection + Import Order hint */}
+              <div className="flex items-center gap-4">
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="select-all"
@@ -567,53 +567,58 @@ function RepositoryCard({
                         onDeselectAll();
                       }
                     }}
-                    className="mr-1"
                   />
-                  <label htmlFor="select-all" className="text-sm cursor-pointer">
+                  <label htmlFor="select-all" className="text-sm cursor-pointer select-none">
                     {allSelected ? 'Deselect All' : someSelected ? `${selectedCount} selected` : 'Select All'}
                   </label>
                   {someSelected && !allSelected && (
-                    <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onDeselectAll}>
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={onDeselectAll}>
                       Clear
                     </Button>
                   )}
                 </div>
-
-                {/* Import button - Always visible */}
-                <Button
-                  onClick={onImport}
-                  disabled={selectedCount === 0 || isImporting}
-                  size="sm"
-                >
-                  {isImporting ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Importing...
-                    </>
-                  ) : (
-                    <>
-                      <Download className="mr-2 h-4 w-4" />
-                      Import Selected ({selectedCount})
-                    </>
-                  )}
-                </Button>
+                
+                {/* Compact import order hint */}
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-help">
+                        <Info className="h-3.5 w-3.5 text-blue-500" />
+                        <span className="hidden sm:inline">Import order: Connections → Tools → Toolkits → Agents</span>
+                        <span className="sm:hidden">Order info</span>
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-xs">
+                      <p className="text-xs">Components are imported in dependency order: Connections first, then Tools, Toolkits, and finally Agents.</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
               </div>
-            </div>
 
-            {/* Import Order Info */}
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-blue-500/5 border border-blue-500/10 mb-4">
-              <Info className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
-              <div className="text-xs">
-                <p className="font-medium text-blue-700 dark:text-blue-400">Import Order</p>
-                <p className="text-muted-foreground">
-                  Components are imported in order: Connections → Tools → Toolkits → Agents
-                </p>
-              </div>
+              {/* Right side: Import button */}
+              <Button
+                onClick={onImport}
+                disabled={selectedCount === 0 || isImporting}
+                size="sm"
+                className="shrink-0"
+              >
+                {isImporting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Importing...
+                  </>
+                ) : (
+                  <>
+                    <Download className="mr-2 h-4 w-4" />
+                    Import ({selectedCount})
+                  </>
+                )}
+              </Button>
             </div>
 
             {/* Components by category with collapsibles */}
-            <ScrollArea className="h-[450px] pr-4">
-              <div className="space-y-3">
+            <ScrollArea className="h-[420px]">
+              <div className="space-y-3 pr-4">
                 {(Object.keys(componentTypeConfig) as Array<keyof typeof componentTypeConfig>).map((type) => {
                   const components = groupedComponents[type];
                   if (components.length === 0) return null;
@@ -630,25 +635,25 @@ function RepositoryCard({
                     <Collapsible key={type} open={isOpen} onOpenChange={() => toggleSection(type)}>
                       <div className={`rounded-lg border ${config.borderColor} overflow-hidden`}>
                         {/* Section Header */}
-                        <div className={`flex items-center justify-between p-3 ${config.bgColor}`}>
+                        <div className={`flex items-center justify-between p-2.5 ${config.bgColor}`}>
                           <CollapsibleTrigger asChild>
-                            <button className="flex items-center gap-2 flex-1 text-left">
-                              <ChevronRight className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
-                              <Icon className={`h-4 w-4 ${config.color}`} />
-                              <span className="font-medium">{config.label}</span>
-                              <Badge variant="secondary" className="ml-1">{components.length}</Badge>
+                            <button className="flex items-center gap-2 min-w-0 flex-1 text-left">
+                              <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                              <Icon className={`h-4 w-4 shrink-0 ${config.color}`} />
+                              <span className="font-medium truncate">{config.label}</span>
+                              <Badge variant="secondary" className="ml-1 shrink-0">{components.length}</Badge>
                             </button>
                           </CollapsibleTrigger>
                           
                           {availableInType.length > 0 && (
-                            <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                              <span className="text-xs text-muted-foreground">
+                            <div className="flex items-center gap-2 shrink-0 ml-2" onClick={e => e.stopPropagation()}>
+                              <span className="text-xs text-muted-foreground whitespace-nowrap">
                                 {selectedInType.length}/{availableInType.length}
                               </span>
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="h-7 text-xs"
+                                className="h-6 px-2 text-xs"
                                 onClick={() => allTypeSelected ? onDeselectAllOfType(type) : onSelectAllOfType(type)}
                               >
                                 {allTypeSelected ? 'Deselect' : 'Select All'}
