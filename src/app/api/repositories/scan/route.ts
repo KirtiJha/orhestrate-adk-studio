@@ -32,95 +32,235 @@ function parseYamlFile(filePath: string): ParsedConfig | null {
 }
 
 /**
- * Extract connection name from Python tool code
- * Looks for patterns like:
- * - @tool(connection="connection_name")
- * - connection_name = get_connection("name")
- * - uses_connection = "connection_name"
+ * Extract connection app_ids from Python tool code
+ * 
+ * ADK Python tools define connections via expected_credentials in the @tool decorator:
+ * @tool(
+ *     name="tool_name",
+ *     expected_credentials=[
+ *         ExpectedCredentials(
+ *             app_id="connection_app_id",  # <-- This is what we need
+ *             type=ConnectionType.API_KEY_AUTH
+ *         )
+ *     ]
+ * )
+ * 
+ * Also looks for legacy patterns:
+ * - connections.api_key("app_id")
+ * - connections.basic("app_id")
+ * - connections.bearer("app_id")
+ * - connections.key_value("app_id")
+ * - connections.oauth("app_id")
  */
-function extractToolConnection(content: string): string | undefined {
-  // Pattern 1: @tool decorator with connection parameter
-  const decoratorMatch = content.match(/@tool\s*\([^)]*connection\s*=\s*["']([^"']+)["']/);
-  if (decoratorMatch) return decoratorMatch[1];
+function extractToolConnections(content: string): string[] {
+  const connections: Set<string> = new Set();
   
-  // Pattern 2: get_connection function call
-  const getConnMatch = content.match(/get_connection\s*\(\s*["']([^"']+)["']\s*\)/);
-  if (getConnMatch) return getConnMatch[1];
+  // Pattern 1: ExpectedCredentials(app_id="...") - PRIMARY ADK PATTERN
+  // Handles both single-line and multi-line declarations
+  const expectedCredsPattern = /ExpectedCredentials\s*\([^)]*app_id\s*=\s*["']([^"']+)["']/g;
+  let match;
+  while ((match = expectedCredsPattern.exec(content)) !== null) {
+    connections.add(match[1]);
+  }
   
-  // Pattern 3: connection variable assignment
-  const varMatch = content.match(/connection(?:_name)?\s*=\s*["']([^"']+)["']/i);
-  if (varMatch) return varMatch[1];
+  // Pattern 2: connections.api_key("app_id") / connections.basic("app_id") etc
+  // These are runtime calls to retrieve credentials
+  const connectionsCallPattern = /connections\.(api_key|basic|bearer|key_value|oauth|oauth2)\s*\(\s*["']([^"']+)["']\s*\)/g;
+  while ((match = connectionsCallPattern.exec(content)) !== null) {
+    connections.add(match[2]);
+  }
   
-  // Pattern 4: uses_connection annotation
-  const usesMatch = content.match(/uses_connection\s*=\s*["']([^"']+)["']/);
-  if (usesMatch) return usesMatch[1];
+  // Pattern 3: Legacy @tool decorator with connection parameter
+  const decoratorMatch = content.match(/@tool\s*\([^)]*connection\s*=\s*["']([^"']+)["']/g);
+  if (decoratorMatch) {
+    decoratorMatch.forEach(m => {
+      const connMatch = m.match(/connection\s*=\s*["']([^"']+)["']/);
+      if (connMatch) connections.add(connMatch[1]);
+    });
+  }
   
-  return undefined;
+  return Array.from(connections);
 }
 
 /**
- * Scan for Python tool files
+ * Extract individual tool definitions from a Python file
+ * A single file may contain multiple @tool decorated functions
  */
-function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
-  const tools: RepositoryComponent[] = [];
+interface ToolDefinition {
+  name: string;
+  displayName?: string;
+  description?: string;
+  connections: string[];
+}
+
+function extractToolDefinitions(content: string, fileName: string): ToolDefinition[] {
+  const tools: ToolDefinition[] = [];
   
-  if (!fs.existsSync(dir)) return tools;
+  // Pattern to match @tool decorator with its parameters
+  // This captures the full decorator including expected_credentials
+  // Using [\s\S] instead of . with s flag for compatibility
+  const toolDecoratorPattern = /@tool\s*\(\s*([^)]*(?:\([^)]*\)[^)]*)*)\s*\)\s*(?:async\s+)?def\s+(\w+)/g;
   
-  const files = fs.readdirSync(dir);
-  
-  for (const file of files) {
-    const filePath = path.join(dir, file);
-    const stat = fs.statSync(filePath);
+  let match;
+  while ((match = toolDecoratorPattern.exec(content)) !== null) {
+    const decoratorContent = match[1];
+    const funcName = match[2];
     
-    if (stat.isFile() && file.endsWith('.py') && !file.startsWith('__')) {
-      // Check if file contains @tool decorator
-      try {
-        const content = fs.readFileSync(filePath, 'utf-8');
-        if (content.includes('@tool') || content.includes('def tool(')) {
-          const toolName = file.replace('.py', '');
-          
-          // Try to extract description from docstring or decorator
-          let description: string | undefined;
-          const docstringMatch = content.match(/"""([^"]+)"""|'''([^']+)'''/);
-          if (docstringMatch) {
-            description = (docstringMatch[1] || docstringMatch[2])?.trim().split('\n')[0];
-          }
-          
-          // Extract connection dependency
-          const toolConnection = extractToolConnection(content);
-          
-          tools.push({
-            name: toolName,
-            type: 'tool',
-            path: path.relative(baseDir, filePath),
-            configFile: file,
-            status: 'available',
-            toolKind: 'python',
-            toolConnection,
-            description,
-            config: { filePath: path.relative(baseDir, filePath) },
-            dependencies: toolConnection ? [{
-              name: toolConnection,
-              type: 'connection',
-              required: true,
-              existsInRepo: false, // Will be updated after full scan
-            }] : [],
-          });
-        }
-      } catch (error) {
-        console.error(`Failed to read Python file: ${filePath}`, error);
+    // Extract name from decorator or use function name
+    const nameMatch = decoratorContent.match(/name\s*=\s*["']([^"']+)["']/);
+    const name = nameMatch ? nameMatch[1] : funcName;
+    
+    // Extract display_name
+    const displayNameMatch = decoratorContent.match(/display_name\s*=\s*["']([^"']+)["']/);
+    const displayName = displayNameMatch ? displayNameMatch[1] : undefined;
+    
+    // Extract description
+    const descMatch = decoratorContent.match(/description\s*=\s*["']([^"']+)["']/);
+    const description = descMatch ? descMatch[1] : undefined;
+    
+    // Extract connections from this specific tool's expected_credentials
+    const connections: string[] = [];
+    // Use [\s\S] instead of . with s flag for compatibility
+    const expectedCredsMatch = decoratorContent.match(/expected_credentials\s*=\s*\[([^\]]+)\]/);
+    if (expectedCredsMatch) {
+      const credsContent = expectedCredsMatch[1];
+      const appIdPattern = /app_id\s*=\s*["']([^"']+)["']/g;
+      let appIdMatch;
+      while ((appIdMatch = appIdPattern.exec(credsContent)) !== null) {
+        connections.push(appIdMatch[1]);
       }
     }
+    
+    tools.push({
+      name,
+      displayName,
+      description,
+      connections
+    });
+  }
+  
+  // If no individual tools found but file has @tool, treat whole file as one tool
+  if (tools.length === 0 && content.includes('@tool')) {
+    const fileConnections = extractToolConnections(content);
+    const descMatch = content.match(/"""([^"]+)"""|'''([^']+)'''/);
+    
+    tools.push({
+      name: fileName.replace('.py', ''),
+      description: descMatch ? (descMatch[1] || descMatch[2])?.trim().split('\n')[0] : undefined,
+      connections: fileConnections
+    });
   }
   
   return tools;
 }
 
 /**
+ * Scan for Python tool files
+ * Supports:
+ * - Single tool per file
+ * - Multiple tools per file
+ * - Tools with expected_credentials (ADK pattern)
+ * - Tools using connections.* API
+ */
+function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
+  const components: RepositoryComponent[] = [];
+  
+  if (!fs.existsSync(dir)) return components;
+  
+  // Recursively scan directory
+  const scanDirectory = (currentDir: string) => {
+    const entries = fs.readdirSync(currentDir);
+    
+    for (const entry of entries) {
+      const entryPath = path.join(currentDir, entry);
+      const stat = fs.statSync(entryPath);
+      
+      // Skip __pycache__ and hidden directories
+      if (stat.isDirectory()) {
+        if (!entry.startsWith('__') && !entry.startsWith('.')) {
+          scanDirectory(entryPath);
+        }
+        continue;
+      }
+      
+      // Process Python files
+      if (!entry.endsWith('.py') || entry.startsWith('__')) continue;
+      
+      try {
+        const content = fs.readFileSync(entryPath, 'utf-8');
+        
+        // Check if file contains @tool decorator
+        if (!content.includes('@tool')) continue;
+        
+        // Extract all tool definitions from this file
+        const toolDefs = extractToolDefinitions(content, entry);
+        const relativePath = path.relative(baseDir, entryPath);
+        
+        for (const toolDef of toolDefs) {
+          // Build dependencies array from connections
+          const dependencies: import('@/types/orchestrate').ComponentDependency[] = 
+            toolDef.connections.map(conn => ({
+              name: conn,
+              type: 'connection' as const,
+              required: true,
+              existsInRepo: false,
+            }));
+          
+          // Create unique path for each tool (file path + tool name)
+          // This allows multiple tools from the same file to be selected independently
+          const uniquePath = `${relativePath}#${toolDef.name}`;
+          
+          components.push({
+            name: toolDef.name,
+            displayName: toolDef.displayName,
+            type: 'tool',
+            path: uniquePath,
+            configFile: entry,
+            status: 'available',
+            toolKind: 'python',
+            toolConnection: toolDef.connections[0], // Primary connection
+            description: toolDef.description,
+            config: { 
+              filePath: relativePath,
+              connections: toolDef.connections,
+            },
+            dependencies,
+          });
+        }
+      } catch (error) {
+        console.error(`Failed to read Python file: ${entryPath}`, error);
+      }
+    }
+  };
+  
+  scanDirectory(dir);
+  return components;
+}
+
+/**
  * Scan for connection YAML files
+ * Connection kinds in ADK:
+ * - api_key: API key authentication
+ * - basic: Basic auth (username/password)
+ * - bearer: Bearer token auth
+ * - key_value: Key-value pairs (custom credentials)
+ * - oauth_auth_code: OAuth 2.0 Authorization Code flow
+ * - oauth_client_credentials: OAuth 2.0 Client Credentials flow
+ * 
+ * The `app_id` field is used to link tools to their required connections.
  */
 function scanConnections(dir: string, baseDir: string): RepositoryComponent[] {
   const connections: RepositoryComponent[] = [];
+  const validConnectionKinds = [
+    'connection', // Legacy kind
+    'api_key', 
+    'basic', 
+    'bearer', 
+    'key_value', 
+    'oauth_auth_code', 
+    'oauth_client_credentials',
+    'oauth', // Shorthand
+  ];
   
   if (!fs.existsSync(dir)) return connections;
   
@@ -132,15 +272,21 @@ function scanConnections(dir: string, baseDir: string): RepositoryComponent[] {
     const filePath = path.join(dir, file);
     const config = parseYamlFile(filePath);
     
-    if (config && config.kind === 'connection') {
+    // Check if this is a connection file (has valid connection kind)
+    if (config && validConnectionKinds.includes(config.kind)) {
+      // The app_id is the key identifier used by tools to reference this connection
+      // Use app_id first, then name, then filename as fallback
+      const appId = config.app_id || config.name || file.replace(/\.ya?ml$/, '');
+      
       connections.push({
-        name: config.name || config.app_id || file.replace(/\.ya?ml$/, ''),
+        name: appId, // Use app_id as the primary identifier
+        displayName: config.title || config.name,
         type: 'connection',
         path: path.relative(baseDir, filePath),
         configFile: file,
         status: 'available',
-        connectionKind: config.environments?.draft?.kind || config.environments?.live?.kind || 'unknown',
-        connectionType: config.environments?.draft?.type || config.environments?.live?.type || 'team',
+        connectionKind: config.kind,
+        connectionType: config.type || 'team',
         description: config.description as string | undefined,
         config: config as Record<string, unknown>,
       });
@@ -294,14 +440,24 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
 
 /**
  * Scan for toolkit configurations
+ * Supports:
+ * - MCP toolkits (server.py or toolkit.yaml with kind: mcp)
+ * - OpenAPI toolkits (toolkit.yaml with kind: openapi or direct .yaml OpenAPI specs)
+ * - Langflow toolkits (toolkit.yaml with kind: langflow or .json Langflow exports)
  */
 function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
   const toolkits: RepositoryComponent[] = [];
   
   // Helper to create toolkit component from config
-  const createToolkitComponent = (config: ParsedConfig, relativePath: string, configFile: string): RepositoryComponent => {
+  const createToolkitComponent = (
+    config: ParsedConfig, 
+    relativePath: string, 
+    configFile: string,
+    kind?: 'mcp' | 'openapi' | 'langflow'
+  ): RepositoryComponent => {
     // Extract connection if MCP toolkit has connections reference
     const toolkitConnection = config.connections?.[0] || config.connection;
+    const toolkitKind = (kind || config.kind) as 'mcp' | 'openapi' | 'langflow';
     
     // Build dependencies
     const dependencies: import('@/types/orchestrate').ComponentDependency[] = [];
@@ -315,12 +471,12 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
     }
     
     return {
-      name: config.name || path.basename(relativePath, '.yaml'),
+      name: config.name || path.basename(relativePath).replace(/\.(yaml|yml|json)$/, ''),
       type: 'toolkit',
       path: relativePath,
       configFile: configFile,
       status: 'available',
-      toolkitKind: config.kind as 'mcp' | 'openapi' | 'langflow',
+      toolkitKind,
       toolkitToolsCount: Array.isArray(config.tools) ? 
         (config.tools[0] === '*' ? -1 : config.tools.length) : 0,
       toolkitConnection,
@@ -328,6 +484,21 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
       config: config as Record<string, unknown>,
       dependencies,
     };
+  };
+  
+  // Helper to detect OpenAPI spec files
+  const isOpenAPISpec = (content: ParsedConfig | null): boolean => {
+    if (!content) return false;
+    return !!(content.openapi || content.swagger);
+  };
+  
+  // Helper to detect Langflow export
+  const isLangflowExport = (content: unknown): boolean => {
+    if (!content || typeof content !== 'object') return false;
+    const obj = content as Record<string, unknown>;
+    // Langflow exports have 'data' with 'nodes' and 'edges'
+    return !!(obj.data && typeof obj.data === 'object' && 
+              (obj.data as Record<string, unknown>).nodes);
   };
   
   // Check for toolkit.yaml in root
@@ -339,27 +510,103 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
     }
   }
   
-  // Also check toolkits subfolder
-  if (!fs.existsSync(dir)) return toolkits;
-  
-  const entries = fs.readdirSync(dir);
-  
-  for (const entry of entries) {
-    const entryPath = path.join(dir, entry);
-    const stat = fs.statSync(entryPath);
+  // Scan toolkits subfolder
+  if (fs.existsSync(dir)) {
+    const entries = fs.readdirSync(dir);
     
-    if (stat.isDirectory()) {
-      // Check for toolkit.yaml in subfolder
-      const toolkitYaml = path.join(entryPath, 'toolkit.yaml');
-      if (fs.existsSync(toolkitYaml)) {
-        const config = parseYamlFile(toolkitYaml);
-        if (config) {
-          toolkits.push(createToolkitComponent(
-            config, 
-            path.relative(baseDir, toolkitYaml), 
-            'toolkit.yaml'
-          ));
+    for (const entry of entries) {
+      const entryPath = path.join(dir, entry);
+      const stat = fs.statSync(entryPath);
+      
+      if (stat.isDirectory()) {
+        // Check for toolkit.yaml in subfolder
+        const toolkitYaml = path.join(entryPath, 'toolkit.yaml');
+        const serverPy = path.join(entryPath, 'server.py');
+        
+        if (fs.existsSync(toolkitYaml)) {
+          const config = parseYamlFile(toolkitYaml);
+          if (config) {
+            toolkits.push(createToolkitComponent(
+              config, 
+              path.relative(baseDir, toolkitYaml), 
+              'toolkit.yaml'
+            ));
+          }
+        } else if (fs.existsSync(serverPy)) {
+          // MCP server without toolkit.yaml - create component from folder
+          toolkits.push({
+            name: entry,
+            type: 'toolkit',
+            path: path.relative(baseDir, entryPath),
+            configFile: 'server.py',
+            status: 'available',
+            toolkitKind: 'mcp',
+            description: `MCP Server: ${entry}`,
+            config: { serverPath: path.relative(baseDir, serverPy) },
+            dependencies: [],
+          });
         }
+      }
+    }
+  }
+  
+  // Also scan tools/openapi for OpenAPI specs that can be used as toolkits
+  const openApiDir = path.join(baseDir, 'tools', 'openapi');
+  if (fs.existsSync(openApiDir)) {
+    const files = fs.readdirSync(openApiDir);
+    for (const file of files) {
+      if (!file.endsWith('.yaml') && !file.endsWith('.yml')) continue;
+      
+      const filePath = path.join(openApiDir, file);
+      const config = parseYamlFile(filePath);
+      
+      if (isOpenAPISpec(config)) {
+        const name = file.replace(/\.ya?ml$/, '');
+        toolkits.push({
+          name,
+          type: 'toolkit',
+          path: path.relative(baseDir, filePath),
+          configFile: file,
+          status: 'available',
+          toolkitKind: 'openapi',
+          description: config?.info?.description as string || `OpenAPI: ${name}`,
+          config: { 
+            openApiVersion: config?.openapi || config?.swagger,
+            title: config?.info?.title,
+          },
+          dependencies: [],
+        });
+      }
+    }
+  }
+  
+  // Scan tools/langflow for Langflow JSON exports
+  const langflowDir = path.join(baseDir, 'tools', 'langflow');
+  if (fs.existsSync(langflowDir)) {
+    const files = fs.readdirSync(langflowDir);
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      
+      const filePath = path.join(langflowDir, file);
+      try {
+        const content = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+        
+        if (isLangflowExport(content)) {
+          const name = file.replace('.json', '');
+          toolkits.push({
+            name,
+            type: 'toolkit',
+            path: path.relative(baseDir, filePath),
+            configFile: file,
+            status: 'available',
+            toolkitKind: 'langflow',
+            description: content.description || `Langflow: ${name}`,
+            config: { langflowExport: true },
+            dependencies: [],
+          });
+        }
+      } catch (error) {
+        console.error(`Failed to parse Langflow JSON: ${filePath}`, error);
       }
     }
   }

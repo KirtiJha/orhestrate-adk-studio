@@ -410,76 +410,6 @@ function ComponentRow({
   );
 }
 
-// Component category section
-function ComponentSection({
-  type,
-  components,
-  selectedComponents,
-  expandedComponents,
-  onToggleComponent,
-  onToggleExpand,
-  onSelectAll,
-  onDeselectAll,
-}: {
-  type: keyof typeof componentTypeConfig;
-  components: RepositoryComponent[];
-  selectedComponents: Set<string>;
-  expandedComponents: Set<string>;
-  onToggleComponent: (path: string) => void;
-  onToggleExpand: (path: string) => void;
-  onSelectAll: () => void;
-  onDeselectAll: () => void;
-}) {
-  const config = componentTypeConfig[type];
-  const Icon = config.icon;
-  const availableComponents = components.filter(c => c.status !== 'imported');
-  const allSelected = availableComponents.length > 0 && 
-    availableComponents.every(c => selectedComponents.has(c.path));
-  const someSelected = availableComponents.some(c => selectedComponents.has(c.path));
-
-  if (components.length === 0) return null;
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className={`p-1.5 rounded-md ${config.bgColor}`}>
-            <Icon className={`h-4 w-4 ${config.color}`} />
-          </div>
-          <div>
-            <h4 className="font-medium">{config.label}</h4>
-            <p className="text-xs text-muted-foreground">{config.description}</p>
-          </div>
-          <Badge variant="outline" className="ml-2">{components.length}</Badge>
-        </div>
-        {availableComponents.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={allSelected ? onDeselectAll : onSelectAll}
-            className="text-xs"
-          >
-            {allSelected ? 'Deselect All' : 'Select All'}
-          </Button>
-        )}
-      </div>
-      
-      <div className="space-y-2 pl-2">
-        {components.map((component) => (
-          <ComponentRow
-            key={component.path}
-            component={component}
-            isSelected={selectedComponents.has(component.path)}
-            onToggle={() => onToggleComponent(component.path)}
-            isExpanded={expandedComponents.has(component.path)}
-            onExpandToggle={() => onToggleExpand(component.path)}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // Repository card with components
 function RepositoryCard({
   repo,
@@ -487,6 +417,8 @@ function RepositoryCard({
   onToggleComponent,
   onSelectAllOfType,
   onDeselectAllOfType,
+  onSelectAll,
+  onDeselectAll,
   onImport,
   onRemove,
   onRescan,
@@ -497,6 +429,8 @@ function RepositoryCard({
   onToggleComponent: (path: string) => void;
   onSelectAllOfType: (type: string) => void;
   onDeselectAllOfType: (type: string) => void;
+  onSelectAll: () => void;
+  onDeselectAll: () => void;
   onImport: () => void;
   onRemove: () => void;
   onRescan: () => void;
@@ -504,6 +438,9 @@ function RepositoryCard({
 }) {
   const [expandedComponents, setExpandedComponents] = useState<Set<string>>(new Set());
   const [isExpanded, setIsExpanded] = useState(true);
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(
+    new Set(['connection', 'tool', 'agent', 'toolkit'])
+  );
 
   const toggleExpand = (path: string) => {
     const newExpanded = new Set(expandedComponents);
@@ -513,6 +450,16 @@ function RepositoryCard({
       newExpanded.add(path);
     }
     setExpandedComponents(newExpanded);
+  };
+
+  const toggleSection = (type: string) => {
+    const newSections = new Set(expandedSections);
+    if (newSections.has(type)) {
+      newSections.delete(type);
+    } else {
+      newSections.add(type);
+    }
+    setExpandedSections(newSections);
   };
 
   // Group components by type
@@ -525,6 +472,8 @@ function RepositoryCard({
 
   const selectedCount = repo.components.filter(c => selectedComponents.has(c.path)).length;
   const availableCount = repo.components.filter(c => c.status !== 'imported').length;
+  const allSelected = availableCount > 0 && selectedCount === availableCount;
+  const someSelected = selectedCount > 0;
 
   return (
     <Card className="overflow-hidden">
@@ -603,69 +552,142 @@ function RepositoryCard({
 
         <CollapsibleContent>
           <CardContent className="pt-0">
+            {/* Action Bar - Sticky at top */}
+            <div className="sticky top-0 z-10 bg-background/95 backdrop-blur-sm pb-3 mb-3 border-b">
+              <div className="flex items-center justify-between gap-4">
+                {/* Selection controls */}
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="select-all"
+                    checked={allSelected}
+                    onCheckedChange={(checked) => {
+                      if (checked) {
+                        onSelectAll();
+                      } else {
+                        onDeselectAll();
+                      }
+                    }}
+                    className="mr-1"
+                  />
+                  <label htmlFor="select-all" className="text-sm cursor-pointer">
+                    {allSelected ? 'Deselect All' : someSelected ? `${selectedCount} selected` : 'Select All'}
+                  </label>
+                  {someSelected && !allSelected && (
+                    <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onDeselectAll}>
+                      Clear
+                    </Button>
+                  )}
+                </div>
+
+                {/* Import button - Always visible */}
+                <Button
+                  onClick={onImport}
+                  disabled={selectedCount === 0 || isImporting}
+                  size="sm"
+                >
+                  {isImporting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Importing...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="mr-2 h-4 w-4" />
+                      Import Selected ({selectedCount})
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
             {/* Import Order Info */}
             <div className="flex items-start gap-2 p-3 rounded-lg bg-blue-500/5 border border-blue-500/10 mb-4">
               <Info className="h-4 w-4 text-blue-500 mt-0.5 shrink-0" />
               <div className="text-xs">
                 <p className="font-medium text-blue-700 dark:text-blue-400">Import Order</p>
                 <p className="text-muted-foreground">
-                  Components are imported in order: Connections → Tools → Agents → Toolkits
+                  Components are imported in order: Connections → Tools → Toolkits → Agents
                 </p>
               </div>
             </div>
 
-            {/* Components by category */}
-            <ScrollArea className="h-[400px] pr-4">
-              <div className="space-y-6">
-                {(Object.keys(componentTypeConfig) as Array<keyof typeof componentTypeConfig>).map((type) => (
-                  <ComponentSection
-                    key={type}
-                    type={type}
-                    components={groupedComponents[type]}
-                    selectedComponents={selectedComponents}
-                    expandedComponents={expandedComponents}
-                    onToggleComponent={onToggleComponent}
-                    onToggleExpand={toggleExpand}
-                    onSelectAll={() => onSelectAllOfType(type)}
-                    onDeselectAll={() => onDeselectAllOfType(type)}
-                  />
-                ))}
+            {/* Components by category with collapsibles */}
+            <ScrollArea className="h-[450px] pr-4">
+              <div className="space-y-3">
+                {(Object.keys(componentTypeConfig) as Array<keyof typeof componentTypeConfig>).map((type) => {
+                  const components = groupedComponents[type];
+                  if (components.length === 0) return null;
+                  
+                  const config = componentTypeConfig[type];
+                  const Icon = config.icon;
+                  const availableInType = components.filter(c => c.status !== 'imported');
+                  const selectedInType = components.filter(c => selectedComponents.has(c.path));
+                  const allTypeSelected = availableInType.length > 0 && 
+                    availableInType.every(c => selectedComponents.has(c.path));
+                  const isOpen = expandedSections.has(type);
+
+                  return (
+                    <Collapsible key={type} open={isOpen} onOpenChange={() => toggleSection(type)}>
+                      <div className={`rounded-lg border ${config.borderColor} overflow-hidden`}>
+                        {/* Section Header */}
+                        <div className={`flex items-center justify-between p-3 ${config.bgColor}`}>
+                          <CollapsibleTrigger asChild>
+                            <button className="flex items-center gap-2 flex-1 text-left">
+                              <ChevronRight className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                              <Icon className={`h-4 w-4 ${config.color}`} />
+                              <span className="font-medium">{config.label}</span>
+                              <Badge variant="secondary" className="ml-1">{components.length}</Badge>
+                            </button>
+                          </CollapsibleTrigger>
+                          
+                          {availableInType.length > 0 && (
+                            <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                              <span className="text-xs text-muted-foreground">
+                                {selectedInType.length}/{availableInType.length}
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => allTypeSelected ? onDeselectAllOfType(type) : onSelectAllOfType(type)}
+                              >
+                                {allTypeSelected ? 'Deselect' : 'Select All'}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Section Content */}
+                        <CollapsibleContent>
+                          <div className="divide-y">
+                            {components.map((component) => (
+                              <ComponentRow
+                                key={component.path}
+                                component={component}
+                                isSelected={selectedComponents.has(component.path)}
+                                onToggle={() => onToggleComponent(component.path)}
+                                isExpanded={expandedComponents.has(component.path)}
+                                onExpandToggle={() => toggleExpand(component.path)}
+                              />
+                            ))}
+                          </div>
+                        </CollapsibleContent>
+                      </div>
+                    </Collapsible>
+                  );
+                })}
               </div>
             </ScrollArea>
 
-            <Separator className="my-4" />
-
-            {/* Actions */}
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {selectedCount > 0 ? (
-                  <>{selectedCount} of {availableCount} available components selected</>
-                ) : (
-                  <>{availableCount} components available for import</>
-                )}
+            {/* Footer */}
+            <div className="flex items-center justify-between mt-4 pt-3 border-t">
+              <p className="text-xs text-muted-foreground">
+                Last scanned: {repo.lastScanned ? new Date(repo.lastScanned).toLocaleString() : "Never"}
               </p>
-              <Button
-                onClick={onImport}
-                disabled={selectedCount === 0 || isImporting}
-              >
-                {isImporting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Importing...
-                  </>
-                ) : (
-                  <>
-                    <Download className="mr-2 h-4 w-4" />
-                    Import Selected ({selectedCount})
-                  </>
-                )}
-              </Button>
+              <p className="text-sm text-muted-foreground">
+                {selectedCount} of {availableCount} available components selected
+              </p>
             </div>
-
-            {/* Last scanned */}
-            <p className="text-xs text-muted-foreground mt-3">
-              Last scanned: {repo.lastScanned ? new Date(repo.lastScanned).toLocaleString() : "Never"}
-            </p>
           </CardContent>
         </CollapsibleContent>
       </Collapsible>
@@ -818,6 +840,18 @@ export default function RepositoriesPage() {
     repo.components
       .filter((c) => c.type === type)
       .forEach((c) => deselectComponent(c.path));
+  };
+
+  // Select all components in a repo
+  const selectAllInRepo = (repo: Repository) => {
+    repo.components
+      .filter((c) => c.status !== "imported")
+      .forEach((c) => selectComponent(c.path));
+  };
+
+  // Deselect all components in a repo
+  const deselectAllInRepo = (repo: Repository) => {
+    repo.components.forEach((c) => deselectComponent(c.path));
   };
 
   if (!activeEnv?.apiKey) {
@@ -984,6 +1018,8 @@ export default function RepositoriesPage() {
               onToggleComponent={toggleComponent}
               onSelectAllOfType={(type) => selectAllOfType(repo, type)}
               onDeselectAllOfType={(type) => deselectAllOfType(repo, type)}
+              onSelectAll={() => selectAllInRepo(repo)}
+              onDeselectAll={() => deselectAllInRepo(repo)}
               onImport={() => handleOpenImportWizard(repo)}
               onRemove={() => removeRepository(repo.id)}
               onRescan={() => {

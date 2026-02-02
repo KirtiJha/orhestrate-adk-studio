@@ -28,11 +28,17 @@ import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   AlertCircle,
   ArrowRight,
   Bot,
   Check,
   CheckCircle,
+  ChevronDown,
   ChevronRight,
   Link2,
   Loader2,
@@ -90,6 +96,39 @@ const typeBgColors = {
   toolkit: "bg-green-500/10",
   agent: "bg-purple-500/10",
 };
+
+// Reusable collapsible section component
+function CollapsibleSection({
+  title,
+  count,
+  icon,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  count: number;
+  icon: React.ReactNode;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
+
+  return (
+    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+      <CollapsibleTrigger asChild>
+        <button className="flex items-center gap-2 w-full p-2 rounded-lg hover:bg-muted/50 transition-colors">
+          <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${isOpen ? '' : '-rotate-90'}`} />
+          {icon}
+          <span className="font-medium flex-1 text-left">{title}</span>
+          <Badge variant="secondary">{count}</Badge>
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pl-6 pt-1">
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 export function ImportWizard({
   open,
@@ -250,7 +289,7 @@ export function ImportWizard({
               imported in the correct order based on their dependencies.
             </p>
 
-            <div className="space-y-4">
+            <div className="space-y-2">
               {(Object.keys(groupedComponents) as Array<keyof typeof groupedComponents>).map(
                 (type) => {
                   const items = groupedComponents[type];
@@ -258,29 +297,30 @@ export function ImportWizard({
                   const Icon = typeIcons[type];
 
                   return (
-                    <div key={type} className="space-y-2">
-                      <div className="flex items-center gap-2">
-                        <Icon className={`h-4 w-4 ${typeColors[type]}`} />
-                        <span className="font-medium capitalize">{type}s</span>
-                        <Badge variant="secondary">{items.length}</Badge>
-                      </div>
-                      <div className="pl-6 space-y-1">
+                    <CollapsibleSection
+                      key={type}
+                      title={`${type.charAt(0).toUpperCase() + type.slice(1)}s`}
+                      count={items.length}
+                      icon={<Icon className={`h-4 w-4 ${typeColors[type]}`} />}
+                      defaultOpen={true}
+                    >
+                      <div className="space-y-1">
                         {items.map((item) => (
                           <div
                             key={item.path}
-                            className="flex items-center gap-2 text-sm"
+                            className="flex items-center gap-2 text-sm py-1.5 px-2 rounded hover:bg-muted/50"
                           >
-                            <ChevronRight className="h-3 w-3 text-muted-foreground" />
-                            <span>{item.displayName || item.name}</span>
+                            <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />
+                            <span className="flex-1 truncate">{item.displayName || item.name}</span>
                             {item.dependencies && item.dependencies.length > 0 && (
-                              <Badge variant="outline" className="text-xs">
+                              <Badge variant="outline" className="text-xs shrink-0">
                                 {item.dependencies.length} deps
                               </Badge>
                             )}
                           </div>
                         ))}
                       </div>
-                    </div>
+                    </CollapsibleSection>
                   );
                 }
               )}
