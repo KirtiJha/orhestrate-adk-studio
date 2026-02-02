@@ -37,6 +37,7 @@ import {
   Unlock,
   Globe,
   User,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -411,7 +412,9 @@ interface AgentDetailSheetProps {
   onDelete: (agent: ExtendedAgent) => void;
   onDeploy: (agent: ExtendedAgent) => void;
   onUndeploy: (agent: ExtendedAgent) => void;
+  onExport: (agent: ExtendedAgent) => void;
   isDeploying: boolean;
+  isExporting: boolean;
 }
 
 function AgentDetailSheet({
@@ -425,7 +428,9 @@ function AgentDetailSheet({
   onDelete,
   onDeploy,
   onUndeploy,
+  onExport,
   isDeploying,
+  isExporting,
 }: AgentDetailSheetProps) {
   const [instructionsExpanded, setInstructionsExpanded] = useState(false);
 
@@ -951,6 +956,18 @@ function AgentDetailSheet({
 
         {/* Action Footer */}
         <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
+          <Button 
+            variant="outline"
+            onClick={() => onExport(agent)}
+            disabled={isExporting}
+          >
+            {isExporting ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Export
+          </Button>
           {(!agent.kind || agent.kind === 'native') && (
             <>
               {agent.status === 'live' ? (
@@ -1016,6 +1033,7 @@ export default function AgentsPage() {
   const [agentToDelete, setAgentToDelete] = useState<ExtendedAgent | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeploying, setIsDeploying] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   // Use cached agents data from dashboard store
   const {
@@ -1223,6 +1241,49 @@ export default function AgentsPage() {
       setIsDeploying(false);
     }
   }, [activeEnv, refetch]);
+
+  const handleExport = useCallback(async (agent: ExtendedAgent) => {
+    if (!activeEnv || !activeEnv.apiKey) return;
+
+    setIsExporting(true);
+    try {
+      const response = await fetch(`/api/orchestrate/agents/${agent.id}/export`, {
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+          "x-orchestrate-deployment": activeEnv.type || 'local',
+        } as HeadersInit,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to export agent");
+      }
+
+      // Get the filename from Content-Disposition header or use default
+      const contentDisposition = response.headers.get('Content-Disposition');
+      const filenameMatch = contentDisposition?.match(/filename="(.+)"/);
+      const filename = filenameMatch ? filenameMatch[1] : `${agent.name || 'agent'}.yaml`;
+
+      // Create blob and download
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      toast.success(`Agent "${agent.displayName || agent.name}" exported successfully`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to export agent");
+      console.error("Export error:", error);
+    } finally {
+      setIsExporting(false);
+    }
+  }, [activeEnv]);
 
   // Helper to get kind badge in table
   const getKindBadgeCompact = (kind?: string) => {
@@ -1651,7 +1712,9 @@ export default function AgentsPage() {
         onDelete={handleDeleteClick}
         onDeploy={handleDeploy}
         onUndeploy={handleUndeploy}
+        onExport={handleExport}
         isDeploying={isDeploying}
+        isExporting={isExporting}
       />
 
       {/* Import Agent Dialog */}

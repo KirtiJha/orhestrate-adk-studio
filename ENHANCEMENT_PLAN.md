@@ -27,7 +27,7 @@ The dashboard currently supports:
 |---------|-------------|--------------|--------|
 | Create/Import Agent | `orchestrate agents import -f <file>` | `POST /v1/orchestrate/agents` | ✅ Complete |
 | Remove Agent | `orchestrate agents remove -n <name> -k <kind>` | `DELETE /v1/orchestrate/agents/{id}` | ✅ Complete |
-| Export Agent | `orchestrate agents export -n <name> -o <path>` | Agent data + ZIP artifacts | ❌ Phase 2 |
+| Export Agent | `orchestrate agents export -n <name> -o <path>` | Agent data + YAML | ✅ Complete |
 | **Deploy Agent** | `orchestrate agents deploy -n <name>` | `POST /v1/orchestrate/agents/{id}/releases` | ✅ Complete |
 | **Undeploy Agent** | `orchestrate agents undeploy -n <name>` | `POST /v1/orchestrate/agents/{id}/releases/{version}/undeploy` | ✅ Complete |
 | Get Agent Status | N/A | `GET /v1/orchestrate/agents/{id}/releases/status` | 🟡 Basic (needs polling) |
@@ -57,7 +57,7 @@ The dashboard currently supports:
 | Import Python Tool | `orchestrate tools import -f <file> -k python` | `POST /v1/tools` | 🟡 API exists, basic UI |
 | Import OpenAPI Tool | `orchestrate tools import -f <file> -k openapi` | `POST /v1/tools` | 🟡 API exists, basic UI |
 | Remove Tool | `orchestrate tools remove -n <name>` | `DELETE /v1/tools/{id}` | ✅ Complete |
-| Export Tool | `orchestrate tools export -n <name> -o <path>` | `GET /v1/tools/{id}/download` | ❌ Phase 2 |
+| Export Tool | `orchestrate tools export -n <name> -o <path>` | `GET /v1/tools/{id}/export` | ✅ Complete |
 | Auto-discover Tools | `orchestrate tools auto-discover` | AI-assisted | ❌ Future |
 
 **UI Additions Completed:**
@@ -75,7 +75,7 @@ The dashboard currently supports:
 |---------|-------------|--------------|--------|
 | Create/Add Toolkit | `orchestrate toolkits add -f <file>` | `POST /v1/toolkits` | 🟡 API exists, basic UI |
 | Remove Toolkit | `orchestrate toolkits remove -n <name>` | `DELETE /v1/toolkits/{id}` | ✅ Complete |
-| Export Toolkit | `orchestrate toolkits export -n <name>` | Download artifact | ❌ Phase 2 |
+| Export Toolkit | `orchestrate toolkits export -n <name>` | Download artifact | ✅ Complete |
 | **MCP Toolkit Display** | `orchestrate toolkits add` (MCP type) | POST with mcp config | ✅ Complete |
 
 **UI Additions Completed:**
@@ -95,7 +95,7 @@ The dashboard currently supports:
 | Remove Connection | `orchestrate connections remove` | `DELETE /v1/connections/applications/{id}` | 🟡 API exists |
 | Configure Connection | `orchestrate connections configure` | POST configurations | 🟡 API exists |
 | Set Credentials | `orchestrate connections set-credentials` | POST credentials | 🟡 API exists |
-| Export Connection | `orchestrate connections export` | GET + format | ❌ Phase 2 |
+| Export Connection | `orchestrate connections export` | GET + format | ✅ Complete |
 
 **UI Additions Completed:**
 - ✅ Connection detail drawer with scroll fix
@@ -168,10 +168,24 @@ The dashboard currently supports:
 
 | Feature | Status |
 |---------|--------|
-| Export Agent to YAML/ZIP | ❌ Not started |
-| Export Tool to file | ❌ Not started |
-| Export Toolkit | ❌ Not started |
-| Export Connection | ❌ Not started |
+| Export Agent to YAML | ✅ Complete |
+| Export Tool to file | ✅ Complete |
+| Export Toolkit | ✅ Complete |
+| Export Connection | ✅ Complete |
+
+**API Routes Created:**
+- ✅ `GET /api/orchestrate/agents/[id]/export`
+- ✅ `GET /api/orchestrate/tools/[id]/export`
+- ✅ `GET /api/orchestrate/toolkits/[id]/export`
+- ✅ `GET /api/orchestrate/connections/[id]/export`
+
+**UI Additions:**
+- ✅ Export button in Agent detail sheet
+- ✅ Export button in Tool detail sheet
+- ✅ Export button in Toolkit detail sheet
+- ✅ Export button in Connection detail sheet
+- ✅ Downloads as YAML file
+- ✅ Connection export excludes credentials for security
 
 ---
 

@@ -26,6 +26,7 @@ import {
   Terminal,
   Globe,
   User,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -157,6 +158,8 @@ interface ToolkitDetailSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete: (toolkit: ExtendedToolkit) => void;
+  onExport: (toolkit: ExtendedToolkit) => void;
+  isExporting: boolean;
   toolsMap: Map<string, { name: string; displayName?: string }>;
   isLoadingTools: boolean;
 }
@@ -166,6 +169,8 @@ function ToolkitDetailSheet({
   open,
   onOpenChange,
   onDelete,
+  onExport,
+  isExporting,
   toolsMap,
   isLoadingTools,
 }: ToolkitDetailSheetProps) {
@@ -502,6 +507,18 @@ function ToolkitDetailSheet({
         {/* Action Footer */}
         <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
           <Button 
+            variant="outline"
+            onClick={() => onExport(toolkit)}
+            disabled={isExporting}
+          >
+            {isExporting ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Export
+          </Button>
+          <Button 
             variant="destructive" 
             className="ml-auto"
             onClick={() => onDelete(toolkit)}
@@ -532,6 +549,7 @@ export default function ToolkitsPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [toolkitToDelete, setToolkitToDelete] = useState<ExtendedToolkit | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   // Use cached toolkits data from dashboard store
   const {
@@ -625,6 +643,47 @@ export default function ToolkitsPage() {
       setToolkitToDelete(null);
     }
   }, [toolkitToDelete, activeEnv, refetch]);
+
+  const handleExport = useCallback(async (toolkit: ExtendedToolkit) => {
+    if (!activeEnv || !activeEnv.apiKey) return;
+
+    setIsExporting(true);
+    try {
+      const response = await fetch(`/api/orchestrate/toolkits/${toolkit.id}/export`, {
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+          "x-orchestrate-deployment": activeEnv.type || 'local',
+        } as HeadersInit,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to export toolkit");
+      }
+
+      const contentDisposition = response.headers.get('Content-Disposition');
+      const filenameMatch = contentDisposition?.match(/filename="(.+)"/);
+      const filename = filenameMatch ? filenameMatch[1] : `${toolkit.name || 'toolkit'}.yaml`;
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      toast.success(`Toolkit "${toolkit.displayName || toolkit.name}" exported successfully`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to export toolkit");
+      console.error("Export error:", error);
+    } finally {
+      setIsExporting(false);
+    }
+  }, [activeEnv]);
 
   const getStatusBadge = (status?: string) => {
     switch (status) {
@@ -979,6 +1038,8 @@ export default function ToolkitsPage() {
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
         onDelete={handleDeleteClick}
+        onExport={handleExport}
+        isExporting={isExporting}
         toolsMap={toolsMap}
         isLoadingTools={isLoadingTools}
       />

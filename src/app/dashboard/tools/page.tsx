@@ -25,6 +25,7 @@ import {
   FileInput,
   FileOutput,
   Link2,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -159,6 +160,8 @@ interface ToolDetailSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDelete: (tool: ExtendedTool) => void;
+  onExport: (tool: ExtendedTool) => void;
+  isExporting: boolean;
 }
 
 function ToolDetailSheet({
@@ -166,6 +169,8 @@ function ToolDetailSheet({
   open,
   onOpenChange,
   onDelete,
+  onExport,
+  isExporting,
 }: ToolDetailSheetProps) {
   const [inputSchemaExpanded, setInputSchemaExpanded] = useState(false);
   const [outputSchemaExpanded, setOutputSchemaExpanded] = useState(false);
@@ -551,6 +556,18 @@ function ToolDetailSheet({
         {/* Action Footer */}
         <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
           <Button 
+            variant="outline"
+            onClick={() => onExport(tool)}
+            disabled={isExporting}
+          >
+            {isExporting ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Export
+          </Button>
+          <Button 
             variant="destructive" 
             className="ml-auto"
             onClick={() => onDelete(tool)}
@@ -581,6 +598,7 @@ export default function ToolsPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [toolToDelete, setToolToDelete] = useState<ExtendedTool | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   // Use cached tools data from dashboard store
   const {
@@ -652,6 +670,47 @@ export default function ToolsPage() {
       setToolToDelete(null);
     }
   }, [toolToDelete, activeEnv, refetch]);
+
+  const handleExport = useCallback(async (tool: ExtendedTool) => {
+    if (!activeEnv || !activeEnv.apiKey) return;
+
+    setIsExporting(true);
+    try {
+      const response = await fetch(`/api/orchestrate/tools/${tool.id}/export`, {
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+          "x-orchestrate-deployment": activeEnv.type || 'local',
+        } as HeadersInit,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to export tool");
+      }
+
+      const contentDisposition = response.headers.get('Content-Disposition');
+      const filenameMatch = contentDisposition?.match(/filename="(.+)"/);
+      const filename = filenameMatch ? filenameMatch[1] : `${tool.name || 'tool'}.yaml`;
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      toast.success(`Tool "${tool.displayName || tool.name}" exported successfully`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to export tool");
+      console.error("Export error:", error);
+    } finally {
+      setIsExporting(false);
+    }
+  }, [activeEnv]);
 
   // Detect tool type from binding object or explicit fields
   const getToolType = (tool: ExtendedTool): string => {
@@ -997,6 +1056,8 @@ export default function ToolsPage() {
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
         onDelete={handleDeleteClick}
+        onExport={handleExport}
+        isExporting={isExporting}
       />
 
       {/* Delete Confirmation Dialog */}

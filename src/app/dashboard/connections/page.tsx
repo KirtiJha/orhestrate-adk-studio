@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import {
   Link2,
   Plus,
@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   XCircle,
   ExternalLink,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -65,6 +66,7 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  SheetFooter,
 } from "@/components/ui/sheet";
 import {
   Tooltip,
@@ -79,6 +81,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedConnections } from "@/lib/hooks/use-dashboard-data";
 import type { Connection } from "@/types/orchestrate";
@@ -151,10 +154,14 @@ function ConnectionDetailSheet({
   connection,
   open,
   onOpenChange,
+  onExport,
+  isExporting,
 }: {
   connection: ExtendedConnection | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onExport: (connection: ExtendedConnection) => void;
+  isExporting: boolean;
 }) {
   if (!connection) return null;
 
@@ -454,6 +461,22 @@ function ConnectionDetailSheet({
             </div>
           </div>
         </ScrollArea>
+
+        {/* Action Footer */}
+        <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
+          <Button 
+            variant="outline"
+            onClick={() => onExport(connection)}
+            disabled={isExporting}
+          >
+            {isExporting ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            Export
+          </Button>
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   );
@@ -473,6 +496,7 @@ export default function ConnectionsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedConnection, setSelectedConnection] = useState<ExtendedConnection | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   // Use cached connections data from dashboard store
   const {
@@ -498,6 +522,48 @@ export default function ConnectionsPage() {
 
     return matchesSearch && matchesType && matchesStatus;
   });
+
+  // Export handler
+  const handleExport = useCallback(async (connection: ExtendedConnection) => {
+    if (!activeEnv || !activeEnv.apiKey) return;
+
+    setIsExporting(true);
+    try {
+      const response = await fetch(`/api/orchestrate/connections/${connection.id}/export`, {
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey,
+          "x-orchestrate-deployment": activeEnv.type || 'local',
+        } as HeadersInit,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to export connection");
+      }
+
+      const contentDisposition = response.headers.get('Content-Disposition');
+      const filenameMatch = contentDisposition?.match(/filename="(.+)"/);
+      const filename = filenameMatch ? filenameMatch[1] : `${connection.name || 'connection'}.yaml`;
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      toast.success(`Connection "${connection.displayName || connection.name}" exported successfully`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to export connection");
+      console.error("Export error:", error);
+    } finally {
+      setIsExporting(false);
+    }
+  }, [activeEnv]);
 
   // Get auth type from multiple possible fields
   const getAuthType = (connection: ExtendedConnection) => {
@@ -868,6 +934,8 @@ export default function ConnectionsPage() {
         connection={selectedConnection}
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
+        onExport={handleExport}
+        isExporting={isExporting}
       />
     </div>
   );
