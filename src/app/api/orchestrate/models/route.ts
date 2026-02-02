@@ -49,9 +49,8 @@ export async function GET(request: NextRequest) {
         success: true,
         data: response.resources || [],
       });
-    } catch (modelsError) {
+    } catch {
       // Models API not available - return common models as fallback
-      console.log('[Models API] List models endpoint not available, using fallback:', modelsError);
       return NextResponse.json({
         success: true,
         data: COMMON_WATSONX_MODELS,

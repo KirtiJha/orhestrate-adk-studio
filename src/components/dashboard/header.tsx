@@ -17,6 +17,7 @@ import { useEnvironmentStore } from "@/lib/store";
 import { EnvironmentSelector } from "./environment-selector";
 import { ActivityLogSheet } from "./activity-log";
 import { GlobalSearch } from "./global-search";
+import { SyncStatus } from "./sync-status";
 
 export function Header() {
   const { theme, setTheme } = useTheme();
@@ -67,6 +68,9 @@ export function Header() {
 
       {/* Right side - Actions */}
       <div className="flex items-center gap-2">
+        {/* Sync Status */}
+        <SyncStatus />
+
         {/* Global Search */}
         <GlobalSearch />
 

@@ -84,6 +84,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedConnections } from "@/lib/hooks/use-dashboard-data";
+import { useDebouncedValue } from "@/lib/performance/debounce";
+import { TableSkeleton } from "@/lib/performance/skeletons";
 import type { Connection } from "@/types/orchestrate";
 
 // Extended connection type for additional fields from API
@@ -492,6 +494,8 @@ export default function ConnectionsPage() {
   );
 
   const [searchQuery, setSearchQuery] = useState("");
+  // Debounce search query to prevent excessive filtering on each keystroke
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedConnection, setSelectedConnection] = useState<ExtendedConnection | null>(null);
@@ -507,11 +511,11 @@ export default function ConnectionsPage() {
   } = useCachedConnections();
 
   // Filter connections based on search, type, and status
-  const filteredConnections = ((connections || []) as ExtendedConnection[]).filter((connection) => {
+  const filteredConnections = useMemo(() => ((connections || []) as ExtendedConnection[]).filter((connection) => {
     const matchesSearch =
-      !searchQuery ||
-      connection.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      connection.displayName?.toLowerCase().includes(searchQuery.toLowerCase());
+      !debouncedSearchQuery ||
+      connection.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+      connection.displayName?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
 
     const matchesType = typeFilter === "all" || connection.type === typeFilter;
     
@@ -521,7 +525,7 @@ export default function ConnectionsPage() {
       connection.status === statusFilter;
 
     return matchesSearch && matchesType && matchesStatus;
-  });
+  }), [connections, debouncedSearchQuery, typeFilter, statusFilter]);
 
   // Export handler
   const handleExport = useCallback(async (connection: ExtendedConnection) => {
@@ -791,9 +795,7 @@ export default function ConnectionsPage() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
+            <TableSkeleton rows={8} columns={7} />
           ) : (
             <Table>
               <TableHeader>

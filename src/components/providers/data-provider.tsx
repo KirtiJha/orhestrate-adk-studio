@@ -3,13 +3,15 @@
 /**
  * DataProvider - Initializes and manages dashboard data fetching
  * Wraps the dashboard layout to ensure data is fetched once on load
+ * 
+ * NOTE: This provider no longer blocks rendering - individual pages
+ * show their own skeleton loading states for better UX
  */
 
 import { useEffect, useRef, ReactNode, useMemo } from "react";
 import { useDashboardData } from "@/lib/hooks/use-dashboard-data";
 import { useEnvironmentStore } from "@/lib/store/environment-store";
 import { useDashboardStore } from "@/lib/store/dashboard-store";
-import { Loader2 } from "lucide-react";
 
 interface DataProviderProps {
   children: ReactNode;
@@ -60,17 +62,6 @@ export function DataProvider({ children }: DataProviderProps) {
     }
   }, [activeEnv, envKey, isInitialized, fetchAllData, invalidateAllCaches]);
 
-  // Show loading indicator only on initial load when connected
-  if (activeEnv?.isConnected && isInitializing && !isInitialized) {
-    return (
-      <div className="flex items-center justify-center h-[calc(100vh-4rem)]">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-muted-foreground">Loading dashboard data...</p>
-        </div>
-      </div>
-    );
-  }
-
+  // Don't block rendering - let individual pages show their own skeletons
   return <>{children}</>;
 }

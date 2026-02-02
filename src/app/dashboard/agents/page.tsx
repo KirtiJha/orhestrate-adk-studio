@@ -119,6 +119,8 @@ import { useEnvironmentStore } from "@/lib/store";
 import { useCachedAgents, useCachedTools, invalidateAgentsCache } from "@/lib/hooks/use-dashboard-data";
 import { useActivityLogger } from "@/hooks/use-activity-logger";
 import { YamlEditor } from "@/components/dashboard";
+import { useDebouncedValue } from "@/lib/performance/debounce";
+import { TableSkeleton, GridSkeleton } from "@/lib/performance/skeletons";
 import type { Agent, AgentTool, Tool, KnowledgeBase } from "@/types/orchestrate";
 
 // Extended agent type to handle various API response fields
@@ -1040,6 +1042,9 @@ export default function AgentsPage() {
   const { logDelete, logDeploy, logExport } = useActivityLogger({ componentType: 'agent' });
 
   const [searchQuery, setSearchQuery] = useState("");
+  // Debounce search query to prevent excessive filtering on each keystroke
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
+  
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [selectedAgent, setSelectedAgent] = useState<ExtendedAgent | null>(null);
@@ -1139,14 +1144,14 @@ export default function AgentsPage() {
     return map;
   }, [knowledgeBases]);
 
-  // Filter agents
+  // Filter agents using debounced search query for better performance
   const filteredAgents = useMemo(() => {
     return ((agents || []) as ExtendedAgent[]).filter((agent) => {
       const matchesSearch =
-        !searchQuery ||
-        agent.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        agent.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        agent.description?.toLowerCase().includes(searchQuery.toLowerCase());
+        !debouncedSearchQuery ||
+        agent.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+        agent.displayName?.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+        agent.description?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
 
       const effectiveStatus = agent.status || 'draft';
       const matchesStatus =
@@ -1158,7 +1163,7 @@ export default function AgentsPage() {
 
       return matchesSearch && matchesStatus && matchesKind;
     });
-  }, [agents, searchQuery, statusFilter, kindFilter]);
+  }, [agents, debouncedSearchQuery, statusFilter, kindFilter]);
 
   // Handler functions
   const handleViewDetails = useCallback((agent: ExtendedAgent) => {
@@ -1754,9 +1759,7 @@ export default function AgentsPage() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
+            <TableSkeleton rows={8} columns={8} />
           ) : (
             <Table className="table-fixed">
               <TableHeader>

@@ -9,3 +9,4 @@ export { ActivityLog, ActivityLogSheet } from './activity-log';
 export { GlobalSearch } from './global-search';
 export { YamlEditor } from './yaml-editor';
 export { DiffView } from './diff-view';
+export { SyncStatus } from './sync-status';

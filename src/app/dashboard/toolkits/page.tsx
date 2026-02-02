@@ -86,6 +86,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedToolkits, useCachedTools, invalidateToolkitsCache } from "@/lib/hooks/use-dashboard-data";
+import { useDebouncedValue } from "@/lib/performance/debounce";
+import { GridSkeleton } from "@/lib/performance/skeletons";
 import type { Toolkit, Tool } from "@/types/orchestrate";
 
 // Extended toolkit type for additional fields from API
@@ -542,6 +544,8 @@ export default function ToolkitsPage() {
   );
 
   const [searchQuery, setSearchQuery] = useState("");
+  // Debounce search query to prevent excessive filtering on each keystroke
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [selectedToolkit, setSelectedToolkit] = useState<ExtendedToolkit | null>(null);
@@ -585,10 +589,10 @@ export default function ToolkitsPage() {
   const filteredToolkits = useMemo(() => {
     return ((toolkits || []) as ExtendedToolkit[]).filter((toolkit) => {
       const matchesSearch =
-        !searchQuery ||
-        toolkit.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        toolkit.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        toolkit.description?.toLowerCase().includes(searchQuery.toLowerCase());
+        !debouncedSearchQuery ||
+        toolkit.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+        toolkit.displayName?.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+        toolkit.description?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
 
       const matchesStatus =
         statusFilter === "all" || toolkit.status === statusFilter;
@@ -598,7 +602,7 @@ export default function ToolkitsPage() {
 
       return matchesSearch && matchesStatus && matchesKind;
     });
-  }, [toolkits, searchQuery, statusFilter, kindFilter]);
+  }, [toolkits, debouncedSearchQuery, statusFilter, kindFilter]);
 
   // Handler functions
   const handleViewDetails = useCallback((toolkit: ExtendedToolkit) => {
@@ -884,9 +888,7 @@ export default function ToolkitsPage() {
 
       {/* Loading State */}
       {isLoading ? (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <GridSkeleton items={6} columns={3} />
       ) : (
         /* Toolkits Grid */
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

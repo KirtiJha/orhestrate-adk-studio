@@ -15,6 +15,13 @@ import * as yaml from 'yaml';
 import type { RepositoryComponent, Connection } from '@/types/orchestrate';
 import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate/client';
 
+// Debug logging - only enabled with DEBUG_IMPORT=true
+const DEBUG = process.env.DEBUG_IMPORT === 'true';
+const log = {
+  info: (msg: string): void => { if (DEBUG) console.log(`[Import] ${msg}`); },
+  error: (msg: string, err?: unknown): void => console.error(`[Import] ${msg}`, err || ''),
+};
+
 interface ImportRequest {
   component: RepositoryComponent;
   repositoryPath: string;
@@ -40,7 +47,7 @@ function parseYamlFile(filePath: string): ParsedConfig | null {
     const content = fs.readFileSync(filePath, 'utf-8');
     return yaml.parse(content) as ParsedConfig;
   } catch (error) {
-    console.error(`Failed to parse YAML file: ${filePath}`, error);
+    log.error(`Failed to parse YAML file: ${filePath}`, error);
     return null;
   }
 }
@@ -52,7 +59,7 @@ function readPythonFile(filePath: string): string | null {
   try {
     return fs.readFileSync(filePath, 'utf-8');
   } catch (error) {
-    console.error(`Failed to read Python file: ${filePath}`, error);
+    log.error(`Failed to read Python file: ${filePath}`, error);
     return null;
   }
 }
@@ -83,14 +90,14 @@ async function importConnection(
   
   try {
     // Step 1: Create the connection (add)
-    console.log(`[Import] Creating connection: ${appId}`);
+    log.info(` Creating connection: ${appId}`);
     try {
       await client.createConnection({ appId: appId } as Partial<Connection>);
-      console.log(`[Import] Connection ${appId} created`);
+      log.info(` Connection ${appId} created`);
     } catch (error) {
       // If connection already exists (409), we can continue
       if (error instanceof OrchestrateApiError && error.statusCode === 409) {
-        console.log(`[Import] Connection ${appId} already exists, updating...`);
+        log.info(` Connection ${appId} already exists, updating...`);
       } else {
         throw error;
       }
@@ -111,7 +118,7 @@ async function importConnection(
         server_url: envCfg.server_url || envCfg.base_url,
       };
 
-      console.log(`[Import] Configuring connection ${appId} for ${env} environment`);
+      log.info(` Configuring connection ${appId} for ${env} environment`);
       await client.configureConnection(appId, env, configPayload);
     }
 
@@ -123,7 +130,7 @@ async function importConnection(
       details: { appId, environments: Object.keys(environments) },
     };
   } catch (error) {
-    console.error(`[Import] Failed to import connection ${appId}:`, error);
+    log.error(` Failed to import connection ${appId}:`, error);
     return {
       success: false,
       message: `Failed to import connection "${appId}"`,
@@ -168,7 +175,7 @@ async function importTool(
         ? fs.readFileSync(requirementsPath, 'utf-8') 
         : undefined;
 
-      console.log(`[Import] Importing Python tool: ${component.name}`);
+      log.info(` Importing Python tool: ${component.name}`);
       const result = await client.createPythonTool({
         file_content: content,
         file_name: path.basename(toolPath),
@@ -196,7 +203,7 @@ async function importTool(
         };
       }
 
-      console.log(`[Import] Importing OpenAPI tool: ${component.name}`);
+      log.info(` Importing OpenAPI tool: ${component.name}`);
       const result = await client.createOpenAPITool({
         spec: spec,
         name: component.name,
@@ -219,7 +226,7 @@ async function importTool(
       error: `Tool kind "${toolKind}" is not yet supported`,
     };
   } catch (error) {
-    console.error(`[Import] Failed to import tool ${component.name}:`, error);
+    log.error(` Failed to import tool ${component.name}:`, error);
     return {
       success: false,
       message: `Failed to import tool "${component.name}"`,
@@ -253,7 +260,7 @@ async function importAgent(
   }
 
   try {
-    console.log(`[Import] Importing agent: ${component.name}`);
+    log.info(` Importing agent: ${component.name}`);
     
     // Transform the config to match API expectations
     const agentPayload = {
@@ -279,7 +286,7 @@ async function importAgent(
       details: result,
     };
   } catch (error) {
-    console.error(`[Import] Failed to import agent ${component.name}:`, error);
+    log.error(` Failed to import agent ${component.name}:`, error);
     return {
       success: false,
       message: `Failed to import agent "${component.name}"`,
@@ -313,7 +320,7 @@ async function importToolkit(
   }
 
   try {
-    console.log(`[Import] Importing toolkit: ${component.name}`);
+    log.info(` Importing toolkit: ${component.name}`);
     
     const toolkitPayload = {
       name: config.name || component.name,
@@ -340,7 +347,7 @@ async function importToolkit(
       details: result,
     };
   } catch (error) {
-    console.error(`[Import] Failed to import toolkit ${component.name}:`, error);
+    log.error(` Failed to import toolkit ${component.name}:`, error);
     return {
       success: false,
       message: `Failed to import toolkit "${component.name}"`,

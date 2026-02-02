@@ -27,11 +27,13 @@ const API_VERSION_V1 = "v1";
 
 /**
  * Secure logger that sanitizes sensitive data
- * In production, logs are minimized; in development, more verbose but sanitized
+ * In production, logs are minimized; in development, only errors/warnings logged
+ * Set DEBUG_ORCHESTRATE=true to enable verbose logging
  */
 const secureLog = {
   info: (message: string, ...args: unknown[]) => {
-    if (process.env.NODE_ENV === 'development') {
+    // Only log in development with DEBUG_ORCHESTRATE flag
+    if (process.env.NODE_ENV === 'development' && process.env.DEBUG_ORCHESTRATE === 'true') {
       console.log(`[OrchestrateClient] ${message}`, ...args);
     }
   },

@@ -93,6 +93,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedTools, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
+import { useDebouncedValue } from "@/lib/performance/debounce";
+import { TableSkeleton } from "@/lib/performance/skeletons";
 import type { Tool } from "@/types/orchestrate";
 
 // Extended tool type for additional fields from API
@@ -591,6 +593,8 @@ export default function ToolsPage() {
   );
 
   const [searchQuery, setSearchQuery] = useState("");
+  // Debounce search query to prevent excessive filtering on each keystroke
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedTool, setSelectedTool] = useState<ExtendedTool | null>(null);
@@ -612,10 +616,10 @@ export default function ToolsPage() {
   const filteredTools = useMemo(() => {
     return ((tools || []) as ExtendedTool[]).filter((tool) => {
       const matchesSearch =
-        !searchQuery ||
-        tool.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        tool.displayName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        tool.description?.toLowerCase().includes(searchQuery.toLowerCase());
+        !debouncedSearchQuery ||
+        tool.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+        tool.displayName?.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+        tool.description?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
 
       const effectiveType = tool.kind || tool.type;
       const matchesType = typeFilter === "all" || effectiveType === typeFilter;
@@ -625,7 +629,7 @@ export default function ToolsPage() {
 
       return matchesSearch && matchesType && matchesStatus;
     });
-  }, [tools, searchQuery, typeFilter, statusFilter]);
+  }, [tools, debouncedSearchQuery, typeFilter, statusFilter]);
 
   // Handler functions
   const handleViewDetails = useCallback((tool: ExtendedTool) => {
@@ -926,9 +930,7 @@ export default function ToolsPage() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
+            <TableSkeleton rows={8} columns={6} />
           ) : (
             <div className="overflow-x-auto">
               <Table className="table-fixed w-full">
