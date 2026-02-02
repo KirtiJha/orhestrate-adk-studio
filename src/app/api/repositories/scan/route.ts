@@ -32,6 +32,33 @@ function parseYamlFile(filePath: string): ParsedConfig | null {
 }
 
 /**
+ * Extract connection name from Python tool code
+ * Looks for patterns like:
+ * - @tool(connection="connection_name")
+ * - connection_name = get_connection("name")
+ * - uses_connection = "connection_name"
+ */
+function extractToolConnection(content: string): string | undefined {
+  // Pattern 1: @tool decorator with connection parameter
+  const decoratorMatch = content.match(/@tool\s*\([^)]*connection\s*=\s*["']([^"']+)["']/);
+  if (decoratorMatch) return decoratorMatch[1];
+  
+  // Pattern 2: get_connection function call
+  const getConnMatch = content.match(/get_connection\s*\(\s*["']([^"']+)["']\s*\)/);
+  if (getConnMatch) return getConnMatch[1];
+  
+  // Pattern 3: connection variable assignment
+  const varMatch = content.match(/connection(?:_name)?\s*=\s*["']([^"']+)["']/i);
+  if (varMatch) return varMatch[1];
+  
+  // Pattern 4: uses_connection annotation
+  const usesMatch = content.match(/uses_connection\s*=\s*["']([^"']+)["']/);
+  if (usesMatch) return usesMatch[1];
+  
+  return undefined;
+}
+
+/**
  * Scan for Python tool files
  */
 function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
@@ -59,6 +86,9 @@ function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
             description = (docstringMatch[1] || docstringMatch[2])?.trim().split('\n')[0];
           }
           
+          // Extract connection dependency
+          const toolConnection = extractToolConnection(content);
+          
           tools.push({
             name: toolName,
             type: 'tool',
@@ -66,8 +96,15 @@ function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
             configFile: file,
             status: 'available',
             toolKind: 'python',
+            toolConnection,
             description,
-            config: { filePath: path.relative(baseDir, filePath) }
+            config: { filePath: path.relative(baseDir, filePath) },
+            dependencies: toolConnection ? [{
+              name: toolConnection,
+              type: 'connection',
+              required: true,
+              existsInRepo: false, // Will be updated after full scan
+            }] : [],
           });
         }
       } catch (error) {
@@ -132,6 +169,41 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
       const config = parseYamlFile(filePath);
       
       if (config && (config.kind === 'native' || config.spec_version)) {
+        // Extract tool and toolkit names
+        const agentTools = Array.isArray(config.tools) ? config.tools as string[] : [];
+        const agentToolkits = Array.isArray(config.toolkits) ? config.toolkits as string[] : [];
+        const agentCollaborators = Array.isArray(config.collaborators) ? config.collaborators as string[] : [];
+        
+        // Build dependencies array
+        const dependencies: import('@/types/orchestrate').ComponentDependency[] = [];
+        
+        agentTools.forEach(tool => {
+          dependencies.push({
+            name: tool,
+            type: 'tool',
+            required: true,
+            existsInRepo: false, // Will be updated after full scan
+          });
+        });
+        
+        agentToolkits.forEach(toolkit => {
+          dependencies.push({
+            name: toolkit,
+            type: 'toolkit',
+            required: true,
+            existsInRepo: false,
+          });
+        });
+        
+        agentCollaborators.forEach(collab => {
+          dependencies.push({
+            name: collab,
+            type: 'agent',
+            required: false, // Collaborators are optional
+            existsInRepo: false,
+          });
+        });
+        
         agents.push({
           name: config.name || file.replace(/\.ya?ml$/, ''),
           type: 'agent',
@@ -140,9 +212,13 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
           status: 'available',
           agentStyle: config.style as string || 'default',
           llm: config.llm as string,
-          toolsCount: Array.isArray(config.tools) ? config.tools.length : 0,
+          toolsCount: agentTools.length,
+          agentTools,
+          agentToolkits,
+          agentCollaborators,
           description: config.description as string | undefined,
           config: config as Record<string, unknown>,
+          dependencies,
         });
       }
     }
@@ -157,6 +233,41 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
       if (configPath) {
         const config = parseYamlFile(configPath);
         if (config) {
+          // Extract tool and toolkit names
+          const agentTools = Array.isArray(config.tools) ? config.tools as string[] : [];
+          const agentToolkits = Array.isArray(config.toolkits) ? config.toolkits as string[] : [];
+          const agentCollaborators = Array.isArray(config.collaborators) ? config.collaborators as string[] : [];
+          
+          // Build dependencies array
+          const dependencies: import('@/types/orchestrate').ComponentDependency[] = [];
+          
+          agentTools.forEach(tool => {
+            dependencies.push({
+              name: tool,
+              type: 'tool',
+              required: true,
+              existsInRepo: false,
+            });
+          });
+          
+          agentToolkits.forEach(toolkit => {
+            dependencies.push({
+              name: toolkit,
+              type: 'toolkit',
+              required: true,
+              existsInRepo: false,
+            });
+          });
+          
+          agentCollaborators.forEach(collab => {
+            dependencies.push({
+              name: collab,
+              type: 'agent',
+              required: false,
+              existsInRepo: false,
+            });
+          });
+          
           agents.push({
             name: config.name || file,
             type: 'agent',
@@ -165,9 +276,13 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
             status: 'available',
             agentStyle: config.style as string || 'default',
             llm: config.llm as string,
-            toolsCount: Array.isArray(config.tools) ? config.tools.length : 0,
+            toolsCount: agentTools.length,
+            agentTools,
+            agentToolkits,
+            agentCollaborators,
             description: config.description as string | undefined,
             config: config as Record<string, unknown>,
+            dependencies,
           });
         }
       }
@@ -183,23 +298,44 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
 function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
   const toolkits: RepositoryComponent[] = [];
   
+  // Helper to create toolkit component from config
+  const createToolkitComponent = (config: ParsedConfig, relativePath: string, configFile: string): RepositoryComponent => {
+    // Extract connection if MCP toolkit has connections reference
+    const toolkitConnection = config.connections?.[0] || config.connection;
+    
+    // Build dependencies
+    const dependencies: import('@/types/orchestrate').ComponentDependency[] = [];
+    if (toolkitConnection) {
+      dependencies.push({
+        name: toolkitConnection,
+        type: 'connection',
+        required: true,
+        existsInRepo: false,
+      });
+    }
+    
+    return {
+      name: config.name || path.basename(relativePath, '.yaml'),
+      type: 'toolkit',
+      path: relativePath,
+      configFile: configFile,
+      status: 'available',
+      toolkitKind: config.kind as 'mcp' | 'openapi' | 'langflow',
+      toolkitToolsCount: Array.isArray(config.tools) ? 
+        (config.tools[0] === '*' ? -1 : config.tools.length) : 0,
+      toolkitConnection,
+      description: config.description as string | undefined,
+      config: config as Record<string, unknown>,
+      dependencies,
+    };
+  };
+  
   // Check for toolkit.yaml in root
   const rootToolkit = path.join(baseDir, 'toolkit.yaml');
   if (fs.existsSync(rootToolkit)) {
     const config = parseYamlFile(rootToolkit);
     if (config && (config.kind === 'mcp' || config.kind === 'openapi' || config.kind === 'langflow')) {
-      toolkits.push({
-        name: config.name || path.basename(baseDir),
-        type: 'toolkit',
-        path: 'toolkit.yaml',
-        configFile: 'toolkit.yaml',
-        status: 'available',
-        toolkitKind: config.kind as 'mcp' | 'openapi' | 'langflow',
-        toolkitToolsCount: Array.isArray(config.tools) ? 
-          (config.tools[0] === '*' ? -1 : config.tools.length) : 0,
-        description: config.description as string | undefined,
-        config: config as Record<string, unknown>,
-      });
+      toolkits.push(createToolkitComponent(config, 'toolkit.yaml', 'toolkit.yaml'));
     }
   }
   
@@ -218,23 +354,58 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
       if (fs.existsSync(toolkitYaml)) {
         const config = parseYamlFile(toolkitYaml);
         if (config) {
-          toolkits.push({
-            name: config.name || entry,
-            type: 'toolkit',
-            path: path.relative(baseDir, toolkitYaml),
-            configFile: 'toolkit.yaml',
-            status: 'available',
-            toolkitKind: config.kind as 'mcp' | 'openapi' | 'langflow',
-            toolkitToolsCount: Array.isArray(config.tools) ? 
-              (config.tools[0] === '*' ? -1 : config.tools.length) : 0,
-            config: config as Record<string, unknown>,
-          });
+          toolkits.push(createToolkitComponent(
+            config, 
+            path.relative(baseDir, toolkitYaml), 
+            'toolkit.yaml'
+          ));
         }
       }
     }
   }
   
   return toolkits;
+}
+
+/**
+ * Resolve dependencies - check if dependencies exist within the repository
+ */
+function resolveDependencies(components: RepositoryComponent[]): void {
+  // Create lookup maps for each component type
+  const connectionNames = new Set(
+    components.filter(c => c.type === 'connection').map(c => c.name)
+  );
+  const toolNames = new Set(
+    components.filter(c => c.type === 'tool').map(c => c.name)
+  );
+  const toolkitNames = new Set(
+    components.filter(c => c.type === 'toolkit').map(c => c.name)
+  );
+  const agentNames = new Set(
+    components.filter(c => c.type === 'agent').map(c => c.name)
+  );
+  
+  // Update each component's dependencies
+  for (const component of components) {
+    if (!component.dependencies) continue;
+    
+    for (const dep of component.dependencies) {
+      switch (dep.type) {
+        case 'connection':
+          dep.existsInRepo = connectionNames.has(dep.name);
+          break;
+        case 'tool':
+          dep.existsInRepo = toolNames.has(dep.name);
+          break;
+        case 'toolkit':
+          dep.existsInRepo = toolkitNames.has(dep.name);
+          break;
+        case 'agent':
+          dep.existsInRepo = agentNames.has(dep.name);
+          break;
+      }
+    }
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -283,6 +454,9 @@ export async function POST(request: NextRequest) {
     // Scan toolkits folder
     const toolkitsDir = path.join(folderPath, 'toolkits');
     components.push(...scanToolkits(toolkitsDir, folderPath));
+    
+    // Resolve dependencies - check which exist within the repo
+    resolveDependencies(components);
 
     // Create repository object
     const repository: Repository = {

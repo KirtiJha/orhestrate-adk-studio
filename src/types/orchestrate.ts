@@ -287,21 +287,62 @@ export interface RepositoryComponent {
   lastModified?: string;
   config?: Record<string, unknown>; // Parsed config from YAML file
   
+  // Dependencies - what this component requires
+  dependencies?: ComponentDependency[];
+  
   // Tool-specific properties
   toolKind?: 'python' | 'openapi' | 'mcp';
+  toolConnection?: string; // Connection name this tool uses
   
   // Agent-specific properties
   agentStyle?: string;
   llm?: string;
   toolsCount?: number;
+  agentTools?: string[]; // List of tool names this agent uses
+  agentToolkits?: string[]; // List of toolkit names this agent uses
+  agentCollaborators?: string[]; // List of collaborator agent names
   
   // Toolkit-specific properties
   toolkitKind?: 'mcp' | 'openapi' | 'langflow';
   toolkitToolsCount?: number;
+  toolkitConnection?: string; // Connection name this toolkit uses
   
   // Connection-specific properties
   connectionKind?: string;
   connectionType?: 'team' | 'personal';
+}
+
+// Dependency tracking
+export interface ComponentDependency {
+  name: string;
+  type: "agent" | "toolkit" | "tool" | "connection";
+  required: boolean;
+  existsInRepo: boolean;
+  existsInEnvironment?: boolean;
+}
+
+// Import validation result
+export interface ImportValidationResult {
+  canImport: boolean;
+  importOrder: ImportOrderItem[];
+  missingDependencies: MissingDependency[];
+  warnings: string[];
+}
+
+export interface ImportOrderItem {
+  component: RepositoryComponent;
+  order: number;
+  dependsOn: string[];
+  status: 'pending' | 'ready' | 'blocked' | 'imported';
+  blockReason?: string;
+}
+
+export interface MissingDependency {
+  componentName: string;
+  componentType: string;
+  dependencyName: string;
+  dependencyType: string;
+  suggestion: string;
 }
 
 // Import types

@@ -77,7 +77,7 @@ import {
 } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
-import { FolderBrowser } from "@/components/dashboard";
+import { FolderBrowser, ImportWizard } from "@/components/dashboard";
 import type { Repository, RepositoryComponent } from "@/types/orchestrate";
 
 // Component type configuration
@@ -211,6 +211,15 @@ function ComponentDetails({ component }: { component: RepositoryComponent }) {
               <Badge variant="outline" className="capitalize">{component.toolKind}</Badge>
             </div>
           )}
+          {component.toolConnection && (
+            <div>
+              <p className="text-xs text-muted-foreground font-medium mb-1">Uses Connection</p>
+              <Badge variant="secondary" className="text-xs">
+                <Link2 className="h-3 w-3 mr-1" />
+                {component.toolConnection}
+              </Badge>
+            </div>
+          )}
         </div>
       )}
 
@@ -226,6 +235,15 @@ function ComponentDetails({ component }: { component: RepositoryComponent }) {
             <div>
               <p className="text-xs text-muted-foreground font-medium mb-1">Tools</p>
               <Badge variant="outline">{component.toolkitToolsCount} tools</Badge>
+            </div>
+          )}
+          {component.toolkitConnection && (
+            <div>
+              <p className="text-xs text-muted-foreground font-medium mb-1">Uses Connection</p>
+              <Badge variant="secondary" className="text-xs">
+                <Link2 className="h-3 w-3 mr-1" />
+                {component.toolkitConnection}
+              </Badge>
             </div>
           )}
         </div>
@@ -244,6 +262,37 @@ function ComponentDetails({ component }: { component: RepositoryComponent }) {
               <p className="text-xs text-muted-foreground font-medium mb-1">Type</p>
               <Badge variant="outline" className="capitalize">{component.connectionType}</Badge>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Dependencies */}
+      {component.dependencies && component.dependencies.length > 0 && (
+        <div>
+          <p className="text-xs text-muted-foreground font-medium mb-1">Dependencies</p>
+          <div className="flex flex-wrap gap-1">
+            {component.dependencies.map((dep, i) => {
+              const depTypeConfig = componentTypeConfig[dep.type];
+              const DepIcon = depTypeConfig.icon;
+              return (
+                <Badge
+                  key={i}
+                  variant={dep.existsInRepo ? "secondary" : "outline"}
+                  className={`text-xs ${!dep.existsInRepo ? "border-yellow-500/50 text-yellow-600" : ""}`}
+                >
+                  <DepIcon className={`h-3 w-3 mr-1 ${depTypeConfig.color}`} />
+                  {dep.name}
+                  {!dep.existsInRepo && (
+                    <AlertCircle className="h-3 w-3 ml-1 text-yellow-500" />
+                  )}
+                </Badge>
+              );
+            })}
+          </div>
+          {component.dependencies.some(d => !d.existsInRepo) && (
+            <p className="text-xs text-yellow-600 mt-1">
+              ⚠ Some dependencies not found in this repository
+            </p>
           )}
         </div>
       )}
@@ -649,6 +698,8 @@ export default function RepositoriesPage() {
   const [folderPath, setFolderPath] = useState("");
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showFolderBrowser, setShowFolderBrowser] = useState(false);
+  const [showImportWizard, setShowImportWizard] = useState(false);
+  const [importingRepo, setImportingRepo] = useState<Repository | null>(null);
 
   // Handle folder selection from browser
   const handleFolderSelect = (path: string) => {
@@ -710,58 +761,40 @@ export default function RepositoriesPage() {
     }
   }, [folderPath, addRepository]);
 
-  // Import selected components for a repository
-  const handleImport = useCallback(
-    async (repo: Repository) => {
+  // Open import wizard for a repository
+  const handleOpenImportWizard = useCallback(
+    (repo: Repository) => {
       if (!activeEnv?.apiKey || selectedComponents.size === 0) return;
-
-      setIsImporting(true);
-
-      try {
-        const componentsToImport = repo.components.filter(
-          (c) => selectedComponents.has(c.path) && c.status !== "imported"
-        );
-
-        const response = await fetch("/api/repositories/import", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-orchestrate-endpoint": activeEnv.url,
-            "x-orchestrate-apikey": activeEnv.apiKey,
-            "x-orchestrate-deployment": activeEnv.type || "local",
-          },
-          body: JSON.stringify({
-            repositoryPath: repo.path,
-            components: componentsToImport.map((c) => ({
-              name: c.name,
-              type: c.type,
-              path: c.path,
-              configFile: c.configFile,
-            })),
-          }),
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-          toast.success("Import complete", {
-            description: `Successfully imported ${data.data.successCount} components`,
-          });
-        } else {
-          toast.error("Import failed", {
-            description: data.error || "Some components failed to import",
-          });
-        }
-      } catch (error) {
-        toast.error("Import failed", {
-          description: error instanceof Error ? error.message : "Unknown error",
-        });
-      } finally {
-        setIsImporting(false);
-        clearSelection();
-      }
+      setImportingRepo(repo);
+      setShowImportWizard(true);
     },
-    [activeEnv, selectedComponents, setIsImporting, clearSelection]
+    [activeEnv, selectedComponents.size]
+  );
+
+  // Handle import completion
+  const handleImportComplete = useCallback(
+    (results: Array<{ componentName: string; componentType: string; success: boolean }>) => {
+      // Update component statuses in the repository
+      if (importingRepo) {
+        const updatedComponents = importingRepo.components.map((c) => {
+          const result = results.find((r) => r.componentName === c.name);
+          if (result) {
+            return {
+              ...c,
+              status: result.success ? ("imported" as const) : ("error" as const),
+            };
+          }
+          return c;
+        });
+        
+        // Update the repository in the store (if update method exists)
+        // For now, just clear selection
+      }
+      clearSelection();
+      setShowImportWizard(false);
+      setImportingRepo(null);
+    },
+    [importingRepo, clearSelection]
   );
 
   // Toggle component selection
@@ -951,7 +984,7 @@ export default function RepositoriesPage() {
               onToggleComponent={toggleComponent}
               onSelectAllOfType={(type) => selectAllOfType(repo, type)}
               onDeselectAllOfType={(type) => deselectAllOfType(repo, type)}
-              onImport={() => handleImport(repo)}
+              onImport={() => handleOpenImportWizard(repo)}
               onRemove={() => removeRepository(repo.id)}
               onRescan={() => {
                 // TODO: Implement rescan
@@ -971,6 +1004,24 @@ export default function RepositoriesPage() {
         title="Select ADK Project Folder"
         description="Browse your local file system to find an ADK project folder containing agents, tools, or toolkits."
       />
+
+      {/* Import Wizard Dialog */}
+      {importingRepo && activeEnv && (
+        <ImportWizard
+          open={showImportWizard}
+          onOpenChange={setShowImportWizard}
+          components={importingRepo.components.filter(
+            (c) => selectedComponents.has(c.path) && c.status !== "imported"
+          )}
+          repositoryPath={importingRepo.path}
+          activeEnv={{
+            url: activeEnv.url,
+            apiKey: activeEnv.apiKey || "",
+            type: activeEnv.type,
+          }}
+          onImportComplete={handleImportComplete}
+        />
+      )}
     </div>
   );
 }
