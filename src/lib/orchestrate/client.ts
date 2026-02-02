@@ -237,6 +237,7 @@ export class OrchestrateClient {
     // URL format: {base_url}/{version}{path}
     // Example: https://api.cio.watson-orchestrate.ibm.com/instances/xxx/v1/orchestrate/agents
     const url = `${this.apiEndpoint}/${version}${path}`;
+    console.log(`[OrchestrateClient] ${method} ${url}`);
     const headers = await this.getHeaders();
 
     const options: RequestInit = {
@@ -891,12 +892,12 @@ export class OrchestrateClient {
 
   /**
    * List all models (including watsonx.ai, custom, and groq models)
-   * GET /v1/models
+   * GET /v1/orchestrate/models/list
    */
-  async listModels(): Promise<Model[]> {
-    return this.request<Model[]>(
+  async listModels(): Promise<ModelListResponse> {
+    return this.request<ModelListResponse>(
       "GET",
-      "/models",
+      "/orchestrate/models/list",
       undefined,
       API_VERSION_V1,
     );
@@ -904,7 +905,7 @@ export class OrchestrateClient {
 
   /**
    * List embeddings models
-   * GET /v1/models/list/embeddings
+   * GET /v1/models/list/embeddings (no /orchestrate/ prefix based on docs)
    */
   async listEmbeddingsModels(): Promise<ModelListResponse> {
     return this.request<ModelListResponse>(

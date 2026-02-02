@@ -30,6 +30,12 @@ import {
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   RefreshCw,
   Globe,
   MessageSquare,
@@ -41,6 +47,8 @@ import {
   Smartphone,
   Shield,
   Info,
+  Search,
+  ChevronDown,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Agent } from '@/types/orchestrate';
@@ -182,7 +190,7 @@ function WebchatEmbedGenerator({
           </Button>
         </div>
         <div className="relative">
-          <pre className="bg-muted p-4 rounded-lg overflow-x-auto text-sm font-mono">
+          <pre className="bg-muted p-4 rounded-lg text-sm font-mono whitespace-pre-wrap break-all">
             <code>{generateEmbedScript()}</code>
           </pre>
         </div>
@@ -210,8 +218,8 @@ function WebchatEmbedGenerator({
             )}
           </Button>
         </div>
-        <ScrollArea className="h-[200px]">
-          <pre className="bg-muted p-4 rounded-lg overflow-x-auto text-sm font-mono">
+        <ScrollArea className="h-[250px]">
+          <pre className="bg-muted p-4 rounded-lg text-sm font-mono whitespace-pre-wrap break-words">
             <code>{generateHtmlExample()}</code>
           </pre>
         </ScrollArea>
@@ -221,16 +229,18 @@ function WebchatEmbedGenerator({
       <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
         <div className="flex gap-3">
           <Shield className="h-5 w-5 text-amber-500 flex-shrink-0 mt-0.5" />
-          <div className="space-y-1">
+          <div className="space-y-2">
             <h4 className="text-sm font-medium text-amber-700 dark:text-amber-400">
               Security Configuration Required
             </h4>
             <p className="text-sm text-muted-foreground">
               Security is enabled by default. You must configure cryptographic keys 
-              before the embedded chat will initialize. Use the CLI command:{' '}
-              <code className="bg-muted px-1 rounded">orchestrate channels webchat embed --agent-name={config.agentName}</code>
-              {' '}for full security setup, or configure via the Orchestrate UI.
+              before the embedded chat will initialize. Use the CLI command for full 
+              security setup, or configure via the Orchestrate UI.
             </p>
+            <code className="block bg-muted px-2 py-1.5 rounded text-xs break-all">
+              orchestrate channels webchat embed --agent-name={config.agentName}
+            </code>
           </div>
         </div>
       </div>
@@ -252,6 +262,32 @@ export default function ChannelsPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [selectedAgent, setSelectedAgent] = React.useState<Agent | null>(null);
   const [embedDialogOpen, setEmbedDialogOpen] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState('');
+  const [statusFilter, setStatusFilter] = React.useState<'all' | 'deployed' | 'draft'>('all');
+
+  // Filter agents based on search and status
+  const filteredAgents = React.useMemo(() => {
+    let filtered = agents;
+
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (agent) =>
+          agent.name.toLowerCase().includes(query) ||
+          agent.displayName?.toLowerCase().includes(query) ||
+          agent.description?.toLowerCase().includes(query)
+      );
+    }
+
+    if (statusFilter !== 'all') {
+      filtered = filtered.filter((agent) => {
+        const status = agent.status?.toLowerCase() || 'draft';
+        return status === statusFilter;
+      });
+    }
+
+    return filtered;
+  }, [agents, searchQuery, statusFilter]);
 
   const fetchAgents = React.useCallback(async () => {
     if (!activeEnv?.apiKey) {
@@ -402,11 +438,58 @@ export default function ChannelsPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Select an agent to generate webchat embed code for your website.
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {agents.map((agent) => (
+              {/* Search and Filter */}
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search agents..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-10"
+                  />
+                </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className="w-full sm:w-auto">
+                      {statusFilter === 'all' ? 'All Status' : statusFilter === 'deployed' ? 'Deployed' : 'Draft'}
+                      <ChevronDown className="h-4 w-4 ml-2" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => setStatusFilter('all')}>
+                      All Status
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setStatusFilter('deployed')}>
+                      Deployed
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setStatusFilter('draft')}>
+                      Draft
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
+              {filteredAgents.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12">
+                  <Search className="h-12 w-12 text-muted-foreground mb-4" />
+                  <p className="text-muted-foreground">No agents found</p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Try adjusting your search or filter
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Select an agent to generate webchat embed code for your website.
+                    {filteredAgents.length !== agents.length && (
+                      <span className="ml-1">
+                        Showing {filteredAgents.length} of {agents.length} agents.
+                      </span>
+                    )}
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {filteredAgents.map((agent) => (
                   <Card
                     key={agent.id || agent.name}
                     className="cursor-pointer hover:border-primary/50 transition-colors"
@@ -447,6 +530,8 @@ export default function ChannelsPage() {
                   </Card>
                 ))}
               </div>
+                </>
+              )}
             </div>
           )}
         </CardContent>
