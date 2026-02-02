@@ -18,6 +18,17 @@ interface ScanRequest {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ParsedConfig = Record<string, any>;
 
+// Counter for generating unique IDs
+let idCounter = 0;
+
+/**
+ * Generate a unique ID for a component
+ */
+function generateComponentId(type: string, name: string): string {
+  idCounter++;
+  return `${type}-${name}-${idCounter}-${Date.now()}`;
+}
+
 /**
  * Safely read and parse a YAML file
  */
@@ -211,6 +222,7 @@ function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
           const uniquePath = `${relativePath}#${toolDef.name}`;
           
           components.push({
+            id: generateComponentId('tool', toolDef.name),
             name: toolDef.name,
             displayName: toolDef.displayName,
             type: 'tool',
@@ -279,6 +291,7 @@ function scanConnections(dir: string, baseDir: string): RepositoryComponent[] {
       const appId = config.app_id || config.name || file.replace(/\.ya?ml$/, '');
       
       connections.push({
+        id: generateComponentId('connection', appId),
         name: appId, // Use app_id as the primary identifier
         displayName: config.title || config.name,
         type: 'connection',
@@ -351,6 +364,7 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
         });
         
         agents.push({
+          id: generateComponentId('agent', config.name || file.replace(/\.ya?ml$/, '')),
           name: config.name || file.replace(/\.ya?ml$/, ''),
           type: 'agent',
           path: path.relative(baseDir, filePath),
@@ -415,6 +429,7 @@ function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
           });
           
           agents.push({
+            id: generateComponentId('agent', config.name || file),
             name: config.name || file,
             type: 'agent',
             path: path.relative(baseDir, configPath),
@@ -470,8 +485,10 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
       });
     }
     
+    const toolkitName = config.name || path.basename(relativePath).replace(/\.(yaml|yml|json)$/, '');
     return {
-      name: config.name || path.basename(relativePath).replace(/\.(yaml|yml|json)$/, ''),
+      id: generateComponentId('toolkit', toolkitName),
+      name: toolkitName,
       type: 'toolkit',
       path: relativePath,
       configFile: configFile,
@@ -535,6 +552,7 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
         } else if (fs.existsSync(serverPy)) {
           // MCP server without toolkit.yaml - create component from folder
           toolkits.push({
+            id: generateComponentId('toolkit', entry),
             name: entry,
             type: 'toolkit',
             path: path.relative(baseDir, entryPath),
@@ -563,6 +581,7 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
       if (isOpenAPISpec(config)) {
         const name = file.replace(/\.ya?ml$/, '');
         toolkits.push({
+          id: generateComponentId('toolkit', name),
           name,
           type: 'toolkit',
           path: path.relative(baseDir, filePath),
@@ -594,6 +613,7 @@ function scanToolkits(dir: string, baseDir: string): RepositoryComponent[] {
         if (isLangflowExport(content)) {
           const name = file.replace('.json', '');
           toolkits.push({
+            id: generateComponentId('toolkit', name),
             name,
             type: 'toolkit',
             path: path.relative(baseDir, filePath),

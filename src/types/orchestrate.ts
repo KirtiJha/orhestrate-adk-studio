@@ -275,6 +275,7 @@ export interface Repository {
 }
 
 export interface RepositoryComponent {
+  id: string; // Unique identifier (type + path or generated)
   name: string;
   displayName?: string;
   description?: string;

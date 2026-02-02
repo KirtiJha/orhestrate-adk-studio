@@ -373,7 +373,7 @@ function ComponentRow({
       <div className="border rounded-lg hover:bg-muted/30 transition-colors overflow-hidden">
         <div className="flex items-center p-3 gap-3 min-w-0">
           <Checkbox
-            id={component.path}
+            id={component.id}
             checked={isSelected}
             onCheckedChange={onToggle}
             disabled={component.status === "imported"}
@@ -428,7 +428,7 @@ function RepositoryCard({
 }: {
   repo: Repository;
   selectedComponents: Set<string>;
-  onToggleComponent: (path: string) => void;
+  onToggleComponent: (id: string) => void;
   onSelectAllOfType: (type: string) => void;
   onDeselectAllOfType: (type: string) => void;
   onSelectAll: () => void;
@@ -472,7 +472,7 @@ function RepositoryCard({
     toolkit: repo.components.filter(c => c.type === 'toolkit'),
   };
 
-  const selectedCount = repo.components.filter(c => selectedComponents.has(c.path)).length;
+  const selectedCount = repo.components.filter(c => selectedComponents.has(c.id)).length;
   const availableCount = repo.components.filter(c => c.status !== 'imported').length;
   const allSelected = availableCount > 0 && selectedCount === availableCount;
   const someSelected = selectedCount > 0;
@@ -628,9 +628,9 @@ function RepositoryCard({
                   const config = componentTypeConfig[type];
                   const Icon = config.icon;
                   const availableInType = components.filter(c => c.status !== 'imported');
-                  const selectedInType = components.filter(c => selectedComponents.has(c.path));
+                  const selectedInType = components.filter(c => selectedComponents.has(c.id));
                   const allTypeSelected = availableInType.length > 0 && 
-                    availableInType.every(c => selectedComponents.has(c.path));
+                    availableInType.every(c => selectedComponents.has(c.id));
                   const isOpen = expandedSections.has(type);
 
                   return (
@@ -669,12 +669,12 @@ function RepositoryCard({
                           <div className="divide-y">
                             {components.map((component) => (
                               <ComponentRow
-                                key={component.path}
+                                key={component.id}
                                 component={component}
-                                isSelected={selectedComponents.has(component.path)}
-                                onToggle={() => onToggleComponent(component.path)}
-                                isExpanded={expandedComponents.has(component.path)}
-                                onExpandToggle={() => toggleExpand(component.path)}
+                                isSelected={selectedComponents.has(component.id)}
+                                onToggle={() => onToggleComponent(component.id)}
+                                isExpanded={expandedComponents.has(component.id)}
+                                onExpandToggle={() => toggleExpand(component.id)}
                               />
                             ))}
                           </div>
@@ -827,11 +827,11 @@ export default function RepositoriesPage() {
   );
 
   // Toggle component selection
-  const toggleComponent = (componentPath: string) => {
-    if (selectedComponents.has(componentPath)) {
-      deselectComponent(componentPath);
+  const toggleComponent = (componentId: string) => {
+    if (selectedComponents.has(componentId)) {
+      deselectComponent(componentId);
     } else {
-      selectComponent(componentPath);
+      selectComponent(componentId);
     }
   };
 
@@ -839,26 +839,26 @@ export default function RepositoriesPage() {
   const selectAllOfType = (repo: Repository, type: string) => {
     repo.components
       .filter((c) => c.type === type && c.status !== "imported")
-      .forEach((c) => selectComponent(c.path));
+      .forEach((c) => selectComponent(c.id));
   };
 
   // Deselect all components of a type in a repo
   const deselectAllOfType = (repo: Repository, type: string) => {
     repo.components
       .filter((c) => c.type === type)
-      .forEach((c) => deselectComponent(c.path));
+      .forEach((c) => deselectComponent(c.id));
   };
 
   // Select all components in a repo
   const selectAllInRepo = (repo: Repository) => {
     repo.components
       .filter((c) => c.status !== "imported")
-      .forEach((c) => selectComponent(c.path));
+      .forEach((c) => selectComponent(c.id));
   };
 
   // Deselect all components in a repo
   const deselectAllInRepo = (repo: Repository) => {
-    repo.components.forEach((c) => deselectComponent(c.path));
+    repo.components.forEach((c) => deselectComponent(c.id));
   };
 
   if (!activeEnv?.apiKey) {
@@ -1054,7 +1054,7 @@ export default function RepositoriesPage() {
           open={showImportWizard}
           onOpenChange={setShowImportWizard}
           components={importingRepo.components.filter(
-            (c) => selectedComponents.has(c.path) && c.status !== "imported"
+            (c) => selectedComponents.has(c.id) && c.status !== "imported"
           )}
           repositoryPath={importingRepo.path}
           activeEnv={{
