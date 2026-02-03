@@ -118,9 +118,10 @@ import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedAgents, useCachedTools, invalidateAgentsCache } from "@/lib/hooks/use-dashboard-data";
 import { useActivityLogger } from "@/hooks/use-activity-logger";
-import { YamlEditor } from "@/components/dashboard";
+import { YamlEditor, CLICommandsCard, agentCommands, CLI_DOCS_URLS } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton, GridSkeleton } from "@/lib/performance/skeletons";
+import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
 import type { Agent, AgentTool, Tool, KnowledgeBase } from "@/types/orchestrate";
 
 // Extended agent type to handle various API response fields
@@ -1056,6 +1057,25 @@ export default function AgentsPage() {
   const [isDeploying, setIsDeploying] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
+  // Sort state for table columns
+  type AgentSortColumn = "name" | "llm" | "tools" | "status" | "updated";
+  const [sortConfig, setSortConfig] = useState<SortConfig<AgentSortColumn>>({
+    column: null,
+    direction: null,
+  });
+
+  const handleSort = useCallback((column: AgentSortColumn) => {
+    setSortConfig((current) => {
+      if (current.column !== column) {
+        return { column, direction: "asc" };
+      }
+      if (current.direction === "asc") {
+        return { column, direction: "desc" };
+      }
+      return { column: null, direction: null };
+    });
+  }, []);
+
   // Bulk selection state
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(new Set());
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
@@ -1146,7 +1166,7 @@ export default function AgentsPage() {
 
   // Filter agents using debounced search query for better performance
   const filteredAgents = useMemo(() => {
-    return ((agents || []) as ExtendedAgent[]).filter((agent) => {
+    let result = ((agents || []) as ExtendedAgent[]).filter((agent) => {
       const matchesSearch =
         !debouncedSearchQuery ||
         agent.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
@@ -1163,7 +1183,53 @@ export default function AgentsPage() {
 
       return matchesSearch && matchesStatus && matchesKind;
     });
-  }, [agents, debouncedSearchQuery, statusFilter, kindFilter]);
+
+    // Apply sorting if a column is selected
+    if (sortConfig.column && sortConfig.direction) {
+      result = [...result].sort((a, b) => {
+        let aValue: string | number | null = null;
+        let bValue: string | number | null = null;
+
+        switch (sortConfig.column) {
+          case "name":
+            aValue = (a.displayName || a.name || "").toLowerCase();
+            bValue = (b.displayName || b.name || "").toLowerCase();
+            break;
+          case "llm":
+            aValue = (a.llm || "").toLowerCase();
+            bValue = (b.llm || "").toLowerCase();
+            break;
+          case "tools":
+            aValue = a.tools?.length || 0;
+            bValue = b.tools?.length || 0;
+            break;
+          case "status":
+            aValue = (a.status || "draft").toLowerCase();
+            bValue = (b.status || "draft").toLowerCase();
+            break;
+          case "updated":
+            aValue = a.updated_at ? new Date(a.updated_at).getTime() : 0;
+            bValue = b.updated_at ? new Date(b.updated_at).getTime() : 0;
+            break;
+        }
+
+        if (aValue == null && bValue == null) return 0;
+        if (aValue == null) return 1;
+        if (bValue == null) return -1;
+
+        let comparison = 0;
+        if (typeof aValue === "string" && typeof bValue === "string") {
+          comparison = aValue.localeCompare(bValue);
+        } else {
+          comparison = aValue < bValue ? -1 : aValue > bValue ? 1 : 0;
+        }
+
+        return sortConfig.direction === "desc" ? -comparison : comparison;
+      });
+    }
+
+    return result;
+  }, [agents, debouncedSearchQuery, statusFilter, kindFilter, sortConfig]);
 
   // Handler functions
   const handleViewDetails = useCallback((agent: ExtendedAgent) => {
@@ -1619,35 +1685,13 @@ export default function AgentsPage() {
         </div>
       </div>
 
-      {/* CLI Reference - Collapsible */}
-      <Collapsible>
-        <Card>
-          <CollapsibleTrigger asChild>
-            <CardHeader className="pb-3 cursor-pointer hover:bg-muted/50 transition-colors">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium">CLI Commands</CardTitle>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </div>
-            </CardHeader>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <CardContent className="space-y-2 pt-0">
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate agents list
-              </code>
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate agents import -f ./agent.yaml
-              </code>
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate agents deploy -n agent_name
-              </code>
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate agents remove -n agent_name -k native
-              </code>
-            </CardContent>
-          </CollapsibleContent>
-        </Card>
-      </Collapsible>
+      {/* CLI Reference - Enhanced */}
+      <CLICommandsCard
+        title="CLI Commands"
+        description="Equivalent ADK CLI commands for agent management"
+        categories={agentCommands}
+        docsUrl={CLI_DOCS_URLS.agents}
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-4">
@@ -1777,13 +1821,48 @@ export default function AgentsPage() {
                       aria-label="Select all"
                     />
                   </TableHead>
-                  <TableHead className="w-[21%]">Name</TableHead>
-                  <TableHead className="w-[11%]">LLM</TableHead>
-                  <TableHead className="w-[6%]">Tools</TableHead>
+                  <TableHead className="w-[21%]">
+                    <SortableHeader
+                      column="name"
+                      label="Name"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
+                  <TableHead className="w-[11%]">
+                    <SortableHeader
+                      column="llm"
+                      label="LLM"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
+                  <TableHead className="w-[6%]">
+                    <SortableHeader
+                      column="tools"
+                      label="Tools"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
                   <TableHead className="w-[5%]">KB</TableHead>
                   <TableHead className="w-[13%]">Features</TableHead>
-                  <TableHead className="w-[10%]">Status</TableHead>
-                  <TableHead className="w-[10%]">Updated</TableHead>
+                  <TableHead className="w-[10%]">
+                    <SortableHeader
+                      column="status"
+                      label="Status"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
+                  <TableHead className="w-[10%]">
+                    <SortableHeader
+                      column="updated"
+                      label="Updated"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
                   <TableHead className="w-[5%]"></TableHead>
                 </TableRow>
               </TableHeader>

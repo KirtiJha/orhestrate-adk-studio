@@ -76,16 +76,12 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedToolkits, useCachedTools, invalidateToolkitsCache } from "@/lib/hooks/use-dashboard-data";
+import { CLICommandsCard, toolkitCommands, CLI_DOCS_URLS } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { GridSkeleton } from "@/lib/performance/skeletons";
 import type { Toolkit, Tool } from "@/types/orchestrate";
@@ -803,29 +799,13 @@ export default function ToolkitsPage() {
         </div>
       </div>
 
-      {/* CLI Reference - Collapsible */}
-      <Collapsible>
-        <Card>
-          <CollapsibleTrigger asChild>
-            <CardHeader className="pb-3 cursor-pointer hover:bg-muted/50 transition-colors">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium">CLI Commands</CardTitle>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </div>
-            </CardHeader>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <CardContent className="space-y-2 pt-0">
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate toolkits list
-              </code>
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate toolkits add --kind mcp --name my-toolkit
-              </code>
-            </CardContent>
-          </CollapsibleContent>
-        </Card>
-      </Collapsible>
+      {/* CLI Reference - Enhanced */}
+      <CLICommandsCard
+        title="CLI Commands"
+        description="Equivalent ADK CLI commands for toolkit management"
+        categories={toolkitCommands}
+        docsUrl={CLI_DOCS_URLS.toolkits}
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-4">

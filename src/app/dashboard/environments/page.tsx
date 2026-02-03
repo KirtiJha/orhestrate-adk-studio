@@ -77,6 +77,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { CLICommandsCard, environmentCommands, CLI_DOCS_URLS } from "@/components/dashboard";
 import type { OrchestrateEnvironment, EnvironmentConfig } from "@/types/orchestrate";
 
 // Synced environment type from API
@@ -766,46 +767,14 @@ export default function EnvironmentsPage() {
       )}
 
       {/* CLI Reference - Collapsible */}
-      <Collapsible open={cliRefOpen} onOpenChange={setCliRefOpen}>
-        <Card>
-          <CollapsibleTrigger asChild>
-            <CardHeader className="cursor-pointer hover:bg-muted/50 transition-colors">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Terminal className="h-5 w-5" />
-                    CLI Reference
-                  </CardTitle>
-                  <CardDescription>
-                    Equivalent CLI commands for environment management
-                  </CardDescription>
-                </div>
-                <ChevronDown className={`h-5 w-5 text-muted-foreground transition-transform duration-200 ${cliRefOpen ? 'rotate-180' : ''}`} />
-              </div>
-            </CardHeader>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <CardContent className="space-y-3 pt-0">
-              <div className="flex items-center justify-between p-2 bg-muted rounded-md font-mono text-sm">
-                <code>orchestrate env list</code>
-                <CopyButton text="orchestrate env list" />
-              </div>
-              <div className="flex items-center justify-between p-2 bg-muted rounded-md font-mono text-sm">
-                <code>orchestrate env add --name &lt;name&gt; --url &lt;url&gt; --type &lt;type&gt;</code>
-                <CopyButton text="orchestrate env add --name <name> --url <url> --type <type>" />
-              </div>
-              <div className="flex items-center justify-between p-2 bg-muted rounded-md font-mono text-sm">
-                <code>orchestrate env activate &lt;name&gt;</code>
-                <CopyButton text="orchestrate env activate <name>" />
-              </div>
-              <div className="flex items-center justify-between p-2 bg-muted rounded-md font-mono text-sm">
-                <code>orchestrate env remove &lt;name&gt;</code>
-                <CopyButton text="orchestrate env remove <name>" />
-              </div>
-            </CardContent>
-          </CollapsibleContent>
-        </Card>
-      </Collapsible>
+      {/* CLI Reference - Enhanced */}
+      <CLICommandsCard
+        title="CLI Reference"
+        description="Equivalent ADK CLI commands for environment management"
+        categories={environmentCommands}
+        docsUrl={CLI_DOCS_URLS.environments}
+        defaultOpen={cliRefOpen}
+      />
 
       {/* Add Environment Dialog */}
       <AddEnvironmentDialog

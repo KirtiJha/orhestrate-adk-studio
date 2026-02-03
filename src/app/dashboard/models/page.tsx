@@ -48,7 +48,11 @@ import {
   Check,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { CLICommandsCard, modelCommands, CLI_DOCS_URLS } from '@/components/dashboard';
+import { SortableHeader, type SortConfig } from '@/components/ui/sortable-header';
 import type { ModelListEntry } from '@/types/orchestrate';
+
+type ModelSortColumn = "name" | "id" | "type" | "tags";
 
 // Model detail sheet component
 function ModelDetailSheet({
@@ -207,6 +211,7 @@ export default function ModelsPage() {
   const [filterType, setFilterType] = React.useState<'all' | 'recommended'>('all');
   const [selectedModel, setSelectedModel] = React.useState<ModelListEntry | null>(null);
   const [detailSheetOpen, setDetailSheetOpen] = React.useState(false);
+  const [sortConfig, setSortConfig] = React.useState<SortConfig<ModelSortColumn>>({ column: null, direction: null });
 
   const handleViewDetails = (model: ModelListEntry) => {
     setSelectedModel(model);
@@ -234,8 +239,39 @@ export default function ModelsPage() {
       );
     }
 
+    // Apply sorting
+    if (sortConfig.column && sortConfig.direction) {
+      filtered = [...filtered].sort((a, b) => {
+        let aValue: string = "";
+        let bValue: string = "";
+
+        switch (sortConfig.column) {
+          case "name":
+            aValue = (a.label || a.name || "").toLowerCase();
+            bValue = (b.label || b.name || "").toLowerCase();
+            break;
+          case "id":
+            aValue = (a.id || a.name || "").toLowerCase();
+            bValue = (b.id || b.name || "").toLowerCase();
+            break;
+          case "type":
+            aValue = (a.class || "chat").toLowerCase();
+            bValue = (b.class || "chat").toLowerCase();
+            break;
+          case "tags":
+            aValue = (a.tags?.join(",") || "").toLowerCase();
+            bValue = (b.tags?.join(",") || "").toLowerCase();
+            break;
+        }
+
+        if (aValue < bValue) return sortConfig.direction === "asc" ? -1 : 1;
+        if (aValue > bValue) return sortConfig.direction === "asc" ? 1 : -1;
+        return 0;
+      });
+    }
+
     return filtered;
-  }, [models, searchQuery, filterType]);
+  }, [models, searchQuery, filterType, sortConfig]);
 
   const stats = React.useMemo(() => ({
     total: models.length,
@@ -378,10 +414,30 @@ export default function ModelsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Model</TableHead>
-                  <TableHead>ID</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Tags</TableHead>
+                  <SortableHeader<ModelSortColumn>
+                    column="name"
+                    label="Model"
+                    sortConfig={sortConfig}
+                    onSort={setSortConfig}
+                  />
+                  <SortableHeader<ModelSortColumn>
+                    column="id"
+                    label="ID"
+                    sortConfig={sortConfig}
+                    onSort={setSortConfig}
+                  />
+                  <SortableHeader<ModelSortColumn>
+                    column="type"
+                    label="Type"
+                    sortConfig={sortConfig}
+                    onSort={setSortConfig}
+                  />
+                  <SortableHeader<ModelSortColumn>
+                    column="tags"
+                    label="Tags"
+                    sortConfig={sortConfig}
+                    onSort={setSortConfig}
+                  />
                   <TableHead className="w-[70px]"></TableHead>
                 </TableRow>
               </TableHeader>
@@ -473,6 +529,14 @@ export default function ModelsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* CLI Reference - Enhanced */}
+      <CLICommandsCard
+        title="CLI Reference"
+        description="Equivalent ADK CLI commands for model management"
+        categories={modelCommands}
+        docsUrl={CLI_DOCS_URLS.models}
+      />
 
       <ModelDetailSheet
         model={selectedModel}

@@ -83,18 +83,15 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedTools, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
+import { CLICommandsCard, toolCommands, CLI_DOCS_URLS } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton } from "@/lib/performance/skeletons";
+import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
 import type { Tool } from "@/types/orchestrate";
 
 // Extended tool type for additional fields from API
@@ -604,6 +601,25 @@ export default function ToolsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
+  // Sort state for table columns
+  type ToolSortColumn = "name" | "type" | "toolkit" | "status" | "updated";
+  const [sortConfig, setSortConfig] = useState<SortConfig<ToolSortColumn>>({
+    column: null,
+    direction: null,
+  });
+
+  const handleSort = useCallback((column: ToolSortColumn) => {
+    setSortConfig((current) => {
+      if (current.column !== column) {
+        return { column, direction: "asc" };
+      }
+      if (current.direction === "asc") {
+        return { column, direction: "desc" };
+      }
+      return { column: null, direction: null };
+    });
+  }, []);
+
   // Use cached tools data from dashboard store
   const {
     data: tools,
@@ -612,9 +628,9 @@ export default function ToolsPage() {
     refetch,
   } = useCachedTools();
 
-  // Filter tools based on search and type
+  // Filter and sort tools based on search and type
   const filteredTools = useMemo(() => {
-    return ((tools || []) as ExtendedTool[]).filter((tool) => {
+    let result = ((tools || []) as ExtendedTool[]).filter((tool) => {
       const matchesSearch =
         !debouncedSearchQuery ||
         tool.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
@@ -629,7 +645,53 @@ export default function ToolsPage() {
 
       return matchesSearch && matchesType && matchesStatus;
     });
-  }, [tools, debouncedSearchQuery, typeFilter, statusFilter]);
+
+    // Apply sorting if a column is selected
+    if (sortConfig.column && sortConfig.direction) {
+      result = [...result].sort((a, b) => {
+        let aValue: string | number | null = null;
+        let bValue: string | number | null = null;
+
+        switch (sortConfig.column) {
+          case "name":
+            aValue = (a.displayName || a.name || "").toLowerCase();
+            bValue = (b.displayName || b.name || "").toLowerCase();
+            break;
+          case "type":
+            aValue = (a.kind || a.type || "").toLowerCase();
+            bValue = (b.kind || b.type || "").toLowerCase();
+            break;
+          case "toolkit":
+            aValue = (a.toolkit_id || "").toLowerCase();
+            bValue = (b.toolkit_id || "").toLowerCase();
+            break;
+          case "status":
+            aValue = (a.status || "draft").toLowerCase();
+            bValue = (b.status || "draft").toLowerCase();
+            break;
+          case "updated":
+            aValue = a.updated_at ? new Date(a.updated_at).getTime() : 0;
+            bValue = b.updated_at ? new Date(b.updated_at).getTime() : 0;
+            break;
+        }
+
+        if (aValue == null && bValue == null) return 0;
+        if (aValue == null) return 1;
+        if (bValue == null) return -1;
+
+        let comparison = 0;
+        if (typeof aValue === "string" && typeof bValue === "string") {
+          comparison = aValue.localeCompare(bValue);
+        } else {
+          comparison = aValue < bValue ? -1 : aValue > bValue ? 1 : 0;
+        }
+
+        return sortConfig.direction === "desc" ? -comparison : comparison;
+      });
+    }
+
+    return result;
+  }, [tools, debouncedSearchQuery, typeFilter, statusFilter, sortConfig]);
 
   // Handler functions
   const handleViewDetails = useCallback((tool: ExtendedTool) => {
@@ -835,29 +897,13 @@ export default function ToolsPage() {
         </div>
       </div>
 
-      {/* CLI Reference - Collapsible */}
-      <Collapsible>
-        <Card>
-          <CollapsibleTrigger asChild>
-            <CardHeader className="pb-3 cursor-pointer hover:bg-muted/50 transition-colors">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium">CLI Commands</CardTitle>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </div>
-            </CardHeader>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <CardContent className="space-y-2 pt-0">
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate tools list
-              </code>
-              <code className="text-sm bg-muted p-2 rounded block">
-                orchestrate tools import -k python -f ./tool.py
-              </code>
-            </CardContent>
-          </CollapsibleContent>
-        </Card>
-      </Collapsible>
+      {/* CLI Reference - Enhanced */}
+      <CLICommandsCard
+        title="CLI Commands"
+        description="Equivalent ADK CLI commands for tool management"
+        categories={toolCommands}
+        docsUrl={CLI_DOCS_URLS.tools}
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-4">
@@ -936,11 +982,46 @@ export default function ToolsPage() {
               <Table className="table-fixed w-full">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[35%]">Name</TableHead>
-                    <TableHead className="w-[12%]">Type</TableHead>
-                    <TableHead className="w-[18%]">Toolkit</TableHead>
-                    <TableHead className="w-[10%]">Status</TableHead>
-                    <TableHead className="w-[15%]">Updated</TableHead>
+                    <TableHead className="w-[35%]">
+                      <SortableHeader
+                        column="name"
+                        label="Name"
+                        sortConfig={sortConfig}
+                        onSort={handleSort}
+                      />
+                    </TableHead>
+                    <TableHead className="w-[12%]">
+                      <SortableHeader
+                        column="type"
+                        label="Type"
+                        sortConfig={sortConfig}
+                        onSort={handleSort}
+                      />
+                    </TableHead>
+                    <TableHead className="w-[18%]">
+                      <SortableHeader
+                        column="toolkit"
+                        label="Toolkit"
+                        sortConfig={sortConfig}
+                        onSort={handleSort}
+                      />
+                    </TableHead>
+                    <TableHead className="w-[10%]">
+                      <SortableHeader
+                        column="status"
+                        label="Status"
+                        sortConfig={sortConfig}
+                        onSort={handleSort}
+                      />
+                    </TableHead>
+                    <TableHead className="w-[15%]">
+                      <SortableHeader
+                        column="updated"
+                        label="Updated"
+                        sortConfig={sortConfig}
+                        onSort={handleSort}
+                      />
+                    </TableHead>
                     <TableHead className="w-[50px]"></TableHead>
                   </TableRow>
                 </TableHeader>

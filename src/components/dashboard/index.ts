@@ -10,3 +10,15 @@ export { GlobalSearch } from './global-search';
 export { YamlEditor } from './yaml-editor';
 export { DiffView } from './diff-view';
 export { SyncStatus } from './sync-status';
+export { 
+  CLICommandsCard,
+  agentCommands,
+  toolCommands,
+  toolkitCommands,
+  connectionCommands,
+  environmentCommands,
+  knowledgeBaseCommands,
+  modelCommands,
+  CLI_DOCS_URLS,
+} from './cli-commands-card';
+export type { CLICommand } from './cli-commands-card';

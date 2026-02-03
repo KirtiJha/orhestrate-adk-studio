@@ -74,18 +74,15 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedConnections } from "@/lib/hooks/use-dashboard-data";
+import { CLICommandsCard, connectionCommands, CLI_DOCS_URLS } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton } from "@/lib/performance/skeletons";
+import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
 import type { Connection } from "@/types/orchestrate";
 
 // Extended connection type for additional fields from API
@@ -502,6 +499,25 @@ export default function ConnectionsPage() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
+  // Sort state for table columns
+  type ConnectionSortColumn = "name" | "type" | "environment" | "created";
+  const [sortConfig, setSortConfig] = useState<SortConfig<ConnectionSortColumn>>({
+    column: null,
+    direction: null,
+  });
+
+  const handleSort = useCallback((column: ConnectionSortColumn) => {
+    setSortConfig((current) => {
+      if (current.column !== column) {
+        return { column, direction: "asc" };
+      }
+      if (current.direction === "asc") {
+        return { column, direction: "desc" };
+      }
+      return { column: null, direction: null };
+    });
+  }, []);
+
   // Use cached connections data from dashboard store
   const {
     data: connections,
@@ -510,22 +526,66 @@ export default function ConnectionsPage() {
     refetch,
   } = useCachedConnections();
 
-  // Filter connections based on search, type, and status
-  const filteredConnections = useMemo(() => ((connections || []) as ExtendedConnection[]).filter((connection) => {
-    const matchesSearch =
-      !debouncedSearchQuery ||
-      connection.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
-      connection.displayName?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
+  // Filter and sort connections based on search, type, and status
+  const filteredConnections = useMemo(() => {
+    let result = ((connections || []) as ExtendedConnection[]).filter((connection) => {
+      const matchesSearch =
+        !debouncedSearchQuery ||
+        connection.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+        connection.displayName?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
 
-    const matchesType = typeFilter === "all" || connection.type === typeFilter;
-    
-    const matchesStatus = statusFilter === "all" || 
-      (statusFilter === "active" && connection.status === "active") ||
-      (statusFilter === "inactive" && connection.status === "inactive") ||
-      connection.status === statusFilter;
+      const matchesType = typeFilter === "all" || connection.type === typeFilter;
+      
+      const matchesStatus = statusFilter === "all" || 
+        (statusFilter === "active" && connection.status === "active") ||
+        (statusFilter === "inactive" && connection.status === "inactive") ||
+        connection.status === statusFilter;
 
-    return matchesSearch && matchesType && matchesStatus;
-  }), [connections, debouncedSearchQuery, typeFilter, statusFilter]);
+      return matchesSearch && matchesType && matchesStatus;
+    });
+
+    // Apply sorting if a column is selected
+    if (sortConfig.column && sortConfig.direction) {
+      result = [...result].sort((a, b) => {
+        let aValue: string | number | null = null;
+        let bValue: string | number | null = null;
+
+        switch (sortConfig.column) {
+          case "name":
+            aValue = (a.displayName || a.name || "").toLowerCase();
+            bValue = (b.displayName || b.name || "").toLowerCase();
+            break;
+          case "type":
+            aValue = (a.type || "").toLowerCase();
+            bValue = (b.type || "").toLowerCase();
+            break;
+          case "environment":
+            aValue = (a.environment || "").toLowerCase();
+            bValue = (b.environment || "").toLowerCase();
+            break;
+          case "created":
+            aValue = a.created_at ? new Date(a.created_at).getTime() : 0;
+            bValue = b.created_at ? new Date(b.created_at).getTime() : 0;
+            break;
+        }
+
+        if (aValue == null && bValue == null) return 0;
+        if (aValue == null) return 1;
+        if (bValue == null) return -1;
+
+        let comparison = 0;
+        if (typeof aValue === "string" && typeof bValue === "string") {
+          comparison = aValue.localeCompare(bValue);
+        } else {
+          comparison = aValue < bValue ? -1 : aValue > bValue ? 1 : 0;
+        }
+
+        return sortConfig.direction === "desc" ? -comparison : comparison;
+      });
+    }
+
+    return result;
+  }, [connections, debouncedSearchQuery, typeFilter, statusFilter, sortConfig]);
 
   // Export handler
   const handleExport = useCallback(async (connection: ExtendedConnection) => {
@@ -717,10 +777,15 @@ export default function ConnectionsPage() {
               <code className="text-sm bg-muted p-2 rounded block">
                 orchestrate connections import -f ./connection.yaml
               </code>
-            </CardContent>
-          </CollapsibleContent>
-        </Card>
-      </Collapsible>
+      </div>
+
+      {/* CLI Reference - Enhanced */}
+      <CLICommandsCard
+        title="CLI Commands"
+        description="Equivalent ADK CLI commands for connection management"
+        categories={connectionCommands}
+        docsUrl={CLI_DOCS_URLS.connections}
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-4">
@@ -800,12 +865,40 @@ export default function ConnectionsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Environment</TableHead>
+                  <TableHead>
+                    <SortableHeader
+                      column="name"
+                      label="Name"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
+                  <TableHead>
+                    <SortableHeader
+                      column="type"
+                      label="Type"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
+                  <TableHead>
+                    <SortableHeader
+                      column="environment"
+                      label="Environment"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
                   <TableHead>Preference</TableHead>
                   <TableHead>Credentials</TableHead>
-                  <TableHead>Created</TableHead>
+                  <TableHead>
+                    <SortableHeader
+                      column="created"
+                      label="Created"
+                      sortConfig={sortConfig}
+                      onSort={handleSort}
+                    />
+                  </TableHead>
                   <TableHead className="w-[50px]"></TableHead>
                 </TableRow>
               </TableHeader>

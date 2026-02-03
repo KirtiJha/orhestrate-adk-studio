@@ -84,7 +84,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedKnowledgeBases, invalidateKnowledgeBasesCache } from "@/lib/hooks/use-dashboard-data";
+import { CLICommandsCard, knowledgeBaseCommands, CLI_DOCS_URLS } from "@/components/dashboard";
+import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
 import type { KnowledgeBase } from "@/types/orchestrate";
+
+type KnowledgeBaseSortColumn = "name" | "agents" | "model" | "status" | "updated";
 
 function formatRelativeTime(dateString?: string): string {
   if (!dateString) return "—";
@@ -502,10 +506,11 @@ export default function KnowledgeBasesPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [kbToDelete, setKbToDelete] = useState<KnowledgeBase | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [sortConfig, setSortConfig] = useState<SortConfig<KnowledgeBaseSortColumn>>({ column: null, direction: null });
 
-  // Filter knowledge bases
+  // Filter and sort knowledge bases
   const filteredKnowledgeBases = useMemo(() => {
-    return knowledgeBases.filter((kb) => {
+    let result = knowledgeBases.filter((kb) => {
       const displayName = kb.display_name || kb.displayName || kb.name;
       const matchesSearch =
         !searchQuery ||
@@ -521,7 +526,44 @@ export default function KnowledgeBasesPage() {
 
       return matchesSearch && matchesStatus;
     });
-  }, [knowledgeBases, searchQuery, statusFilter]);
+
+    // Apply sorting
+    if (sortConfig.column && sortConfig.direction) {
+      result.sort((a, b) => {
+        let aValue: string | number = "";
+        let bValue: string | number = "";
+
+        switch (sortConfig.column) {
+          case "name":
+            aValue = (a.display_name || a.displayName || a.name || "").toLowerCase();
+            bValue = (b.display_name || b.displayName || b.name || "").toLowerCase();
+            break;
+          case "agents":
+            aValue = a.agents?.length || 0;
+            bValue = b.agents?.length || 0;
+            break;
+          case "model":
+            aValue = (a.vector_index?.embedding_model || a.embeddingModel || "").toLowerCase();
+            bValue = (b.vector_index?.embedding_model || b.embeddingModel || "").toLowerCase();
+            break;
+          case "status":
+            aValue = (a.vector_index?.status || a.status || "").toLowerCase();
+            bValue = (b.vector_index?.status || b.status || "").toLowerCase();
+            break;
+          case "updated":
+            aValue = a.updated_at || a.updatedAt || "";
+            bValue = b.updated_at || b.updatedAt || "";
+            break;
+        }
+
+        if (aValue < bValue) return sortConfig.direction === "asc" ? -1 : 1;
+        if (aValue > bValue) return sortConfig.direction === "asc" ? 1 : -1;
+        return 0;
+      });
+    }
+
+    return result;
+  }, [knowledgeBases, searchQuery, statusFilter, sortConfig]);
 
   // Handlers
   const handleViewDetails = useCallback((kb: KnowledgeBase) => {
@@ -694,11 +736,37 @@ export default function KnowledgeBasesPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[300px]">Name</TableHead>
-                    <TableHead>Agents</TableHead>
-                    <TableHead>Embeddings Model</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Updated</TableHead>
+                    <SortableHeader<KnowledgeBaseSortColumn>
+                      column="name"
+                      label="Name"
+                      sortConfig={sortConfig}
+                      onSort={setSortConfig}
+                      className="w-[300px]"
+                    />
+                    <SortableHeader<KnowledgeBaseSortColumn>
+                      column="agents"
+                      label="Agents"
+                      sortConfig={sortConfig}
+                      onSort={setSortConfig}
+                    />
+                    <SortableHeader<KnowledgeBaseSortColumn>
+                      column="model"
+                      label="Embeddings Model"
+                      sortConfig={sortConfig}
+                      onSort={setSortConfig}
+                    />
+                    <SortableHeader<KnowledgeBaseSortColumn>
+                      column="status"
+                      label="Status"
+                      sortConfig={sortConfig}
+                      onSort={setSortConfig}
+                    />
+                    <SortableHeader<KnowledgeBaseSortColumn>
+                      column="updated"
+                      label="Updated"
+                      sortConfig={sortConfig}
+                      onSort={setSortConfig}
+                    />
                     <TableHead className="w-[70px]">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -783,6 +851,14 @@ export default function KnowledgeBasesPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* CLI Reference - Enhanced */}
+      <CLICommandsCard
+        title="CLI Reference"
+        description="Equivalent ADK CLI commands for knowledge base management"
+        categories={knowledgeBaseCommands}
+        docsUrl={CLI_DOCS_URLS.knowledgeBases}
+      />
 
       {/* Knowledge Base Details Sheet */}
       <KnowledgeBaseDetailSheet
