@@ -18,6 +18,7 @@ import {
   BookOpen,
   Brain,
   Radio,
+  Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -55,6 +56,12 @@ const navigation = [
     items: [
       { name: 'Repositories', href: '/dashboard/repositories', icon: GitBranch },
       { name: 'Import', href: '/dashboard/import', icon: Download },
+    ],
+  },
+  {
+    title: 'Help',
+    items: [
+      { name: 'About', href: '/dashboard/about', icon: Info },
     ],
   },
 ];
