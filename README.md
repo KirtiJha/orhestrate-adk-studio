@@ -139,7 +139,7 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/your-org/orchestrate-adk-studio.git
+   git clone git@github.ibm.com:kirtijha/orchestrate-adk-studio.git
    cd orchestrate-adk-studio
    ```
 
@@ -325,6 +325,6 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 **Built with ❤️ for the IBM watsonx Orchestrate community**
 
-[Report Bug](../../issues) • [Request Feature](../../issues) • [Discussions](../../discussions)
+[Report Bug](https://github.ibm.com/kirtijha/orchestrate-adk-studio/issues) • [Request Feature](https://github.ibm.com/kirtijha/orchestrate-adk-studio/issues) • [Discussions](https://github.ibm.com/kirtijha/orchestrate-adk-studio/discussions)
 
 </div>
