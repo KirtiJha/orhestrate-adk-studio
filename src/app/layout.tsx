@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Orchestrate ADK Dashboard",
+  title: "Orchestrate ADK Studio",
   description: "Visual management interface for IBM watsonx Orchestrate ADK",
 };
 

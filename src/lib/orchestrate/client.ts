@@ -457,7 +457,7 @@ export class OrchestrateClient {
       `/orchestrate/agents/${agentId}/releases`,
       { 
         environment_id: liveEnv.id,
-        comments: comments || 'Deployed via ADK Dashboard'
+        comments: comments || 'Deployed via ADK Studio'
       },
       API_VERSION_V1
     );

@@ -1,5 +1,5 @@
 /**
- * Orchestrate ADK Dashboard - Type Definitions
+ * Orchestrate ADK Studio - Type Definitions
  */
 
 // Environment types - matches `orchestrate env list` output

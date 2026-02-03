@@ -1,5 +1,5 @@
 /**
- * Security Utilities for Orchestrate ADK Dashboard
+ * Security Utilities for Orchestrate ADK Studio
  * 
  * Provides:
  * - API key encryption/masking for client-side storage
@@ -20,7 +20,7 @@ import * as os from 'os';
  * Simple obfuscation key derived from a static seed
  * In production, this should come from environment variables
  */
-const OBFUSCATION_SEED = 'orchestrate-adk-dashboard-v1';
+const OBFUSCATION_SEED = 'orchestrate-adk-studio-v1';
 
 /**
  * Generate a consistent key from the seed for obfuscation

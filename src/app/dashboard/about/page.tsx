@@ -198,7 +198,7 @@ const faqItems = [
   },
   {
     question: "How do I import agents from my local repository?",
-    answer: "Navigate to the Import page, browse to your local ADK repository folder, and select the components you want to import. The dashboard will automatically detect agents, tools, and toolkits based on standard ADK folder structure.",
+    answer: "Navigate to the Import page, browse to your local ADK repository folder, and select the components you want to import. The studio will automatically detect agents, tools, and toolkits based on standard ADK folder structure.",
     icon: FileCode,
   },
   {
@@ -330,7 +330,7 @@ export default function AboutPage() {
                   Orchestrate ADK
                 </span>
                 <br />
-                <span className="text-foreground">Dashboard</span>
+                <span className="text-foreground">Studio</span>
               </h1>
             </motion.div>
 
@@ -420,7 +420,7 @@ export default function AboutPage() {
                   <div className="grid md:grid-cols-2 gap-8 items-center">
                     <div className="space-y-4">
                       <p className="text-lg text-muted-foreground leading-relaxed">
-                        The <span className="font-semibold text-foreground">Orchestrate ADK Dashboard</span> is 
+                        The <span className="font-semibold text-foreground">Orchestrate ADK Studio</span> is 
                         a web-based GUI that complements the IBM watsonx Orchestrate Agent Development Kit (ADK) CLI.
                       </p>
                       <p className="text-muted-foreground leading-relaxed">
@@ -852,7 +852,7 @@ export default function AboutPage() {
                         Equivalent CLI Commands
                       </CardTitle>
                       <CardDescription className="text-slate-300 text-sm">
-                        The dashboard uses the same APIs as these ADK CLI commands
+                        The studio uses the same APIs as these ADK CLI commands
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="p-0 bg-gradient-to-b from-slate-900/5 to-transparent">
@@ -1139,7 +1139,7 @@ export default function AboutPage() {
               </span>
             </motion.div>
             <p className="text-sm text-muted-foreground max-w-md mx-auto">
-              This dashboard is a development tool and is not officially supported by IBM.
+              This studio is a development tool and is not officially supported by IBM.
               For production deployments, please refer to the official IBM documentation.
             </p>
             <div className="flex justify-center gap-4 pt-4">

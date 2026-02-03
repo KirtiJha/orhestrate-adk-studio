@@ -1,4 +1,4 @@
-# 🎯 Orchestrate ADK Dashboard Enhancement Plan
+# 🎯 Orchestrate ADK Studio Enhancement Plan
 
 > **Last Updated:** February 2026  
 > **Status:** Phase 1 Complete, Phase 2 Complete (Core Features)

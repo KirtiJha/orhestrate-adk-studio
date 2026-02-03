@@ -199,7 +199,7 @@ export default function SettingsPage() {
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-medium">Orchestrate ADK Dashboard</p>
+              <p className="font-medium">Orchestrate ADK Studio</p>
               <p className="text-sm text-muted-foreground">Version 1.0.0</p>
             </div>
           </div>
