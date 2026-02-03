@@ -85,6 +85,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedTools, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
@@ -842,7 +843,11 @@ export default function ToolsPage() {
     }
   };
 
-  if (!activeEnv?.apiKey) {
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
+  if (!activeEnv || !hasAuth) {
     return (
       <div className="space-y-6">
         <div>
@@ -854,9 +859,9 @@ export default function ToolsPage() {
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Wrench className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No API Key Set</h3>
+            <h3 className="text-lg font-semibold mb-2">No Environment Connected</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-md">
-              Please set an API key for your environment to view your tools.
+              Please connect to an environment to view your tools.
             </p>
             <Button asChild>
               <a href="/dashboard/environments">Manage Environments</a>

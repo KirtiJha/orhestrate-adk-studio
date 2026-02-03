@@ -401,7 +401,10 @@ export default function DashboardPage() {
   const { data: knowledgeBases, isLoading: knowledgeBasesLoading } = useCachedKnowledgeBases();
   const { data: models, isLoading: modelsLoading } = useCachedModels();
 
-  const isConnected = activeEnv?.isConnected && activeEnv?.apiKey;
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+  const isConnected = activeEnv?.isConnected && hasAuth;
   const isAnyLoading = agentsLoading || toolsLoading || toolkitsLoading || connectionsLoading || knowledgeBasesLoading || modelsLoading;
 
   // Stats

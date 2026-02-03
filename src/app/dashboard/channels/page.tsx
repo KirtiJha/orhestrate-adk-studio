@@ -290,7 +290,11 @@ export default function ChannelsPage() {
   }, [agents, searchQuery, statusFilter]);
 
   const fetchAgents = React.useCallback(async () => {
-    if (!activeEnv?.apiKey) {
+    // Check if connected - local environments don't need API key
+    const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+    const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
+    if (!hasAuth) {
       setError('No environment selected');
       setLoading(false);
       return;
@@ -300,13 +304,17 @@ export default function ChannelsPage() {
     setError(null);
 
     try {
-      const response = await fetch('/api/orchestrate/agents', {
-        headers: {
-          'x-orchestrate-endpoint': activeEnv.url,
-          'x-orchestrate-apikey': activeEnv.apiKey,
-          'x-orchestrate-deployment': activeEnv.type || 'local',
-        },
-      });
+      const headers: Record<string, string> = {
+        'x-orchestrate-endpoint': activeEnv!.url,
+        'x-orchestrate-deployment': activeEnv!.type || 'local',
+      };
+      
+      // Only include API key for remote environments
+      if (activeEnv?.apiKey) {
+        headers['x-orchestrate-apikey'] = activeEnv.apiKey;
+      }
+
+      const response = await fetch('/api/orchestrate/agents', { headers });
 
       if (!response.ok) {
         const errorData = await response.json();
@@ -331,7 +339,11 @@ export default function ChannelsPage() {
     setEmbedDialogOpen(true);
   };
 
-  if (!activeEnv?.apiKey) {
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
+  if (!hasAuth) {
     return (
       <div className="flex flex-col items-center justify-center h-[calc(100vh-200px)]">
         <AlertCircle className="h-12 w-12 text-muted-foreground mb-4" />

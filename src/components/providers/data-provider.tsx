@@ -40,27 +40,32 @@ export function DataProvider({ children }: DataProviderProps) {
   // Create a key that changes when the environment connection state changes
   const envKey = activeEnv ? `${activeEnv.name}-${activeEnv.apiKey || ''}-${activeEnv.isConnected}` : null;
 
+  // Check if this is a local environment (no API key required)
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+
   // Fetch all data when environment becomes available or connection state changes
   useEffect(() => {
     // Check if environment key changed (name, apiKey, or isConnected)
     if (envKey !== lastEnvKeyRef.current) {
       lastEnvKeyRef.current = envKey;
-      // Reset when environment changes
-      if (envKey && activeEnv?.isConnected && activeEnv?.apiKey) {
+      // Reset when environment changes - local envs don't need API key
+      const hasAuth = isLocalEnv || activeEnv?.apiKey;
+      if (envKey && activeEnv?.isConnected && hasAuth) {
         invalidateAllCaches();
         fetchingRef.current = false;
       }
     }
 
-    // Only fetch if we have a connected environment with API key
-    const canFetch = activeEnv?.isConnected && activeEnv?.apiKey;
+    // Only fetch if we have a connected environment (local envs don't need API key)
+    const hasAuth = isLocalEnv || activeEnv?.apiKey;
+    const canFetch = activeEnv?.isConnected && hasAuth;
     if (canFetch && !isInitialized && !fetchingRef.current) {
       fetchingRef.current = true;
       fetchAllData().finally(() => {
         // Keep fetchingRef true to prevent re-fetching
       });
     }
-  }, [activeEnv, envKey, isInitialized, fetchAllData, invalidateAllCaches]);
+  }, [activeEnv, envKey, isInitialized, fetchAllData, invalidateAllCaches, isLocalEnv]);
 
   // Don't block rendering - let individual pages show their own skeletons
   return <>{children}</>;

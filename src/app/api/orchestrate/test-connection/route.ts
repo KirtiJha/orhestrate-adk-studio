@@ -43,9 +43,18 @@ async function handler(request: NextRequest) {
       deploymentType = bodyData.deploymentType || "cloud";
     }
 
-    if (!apiEndpoint || !apiKey) {
+    if (!apiEndpoint) {
       return NextResponse.json(
-        { success: false, error: "API endpoint and API key are required" },
+        { success: false, error: "API endpoint is required" },
+        { status: 400 },
+      );
+    }
+
+    // Local environments don't require API key
+    const isLocalEnv = deploymentType === 'local' || apiEndpoint.includes('localhost');
+    if (!isLocalEnv && !apiKey) {
+      return NextResponse.json(
+        { success: false, error: "API key is required for remote environments" },
         { status: 400 },
       );
     }
@@ -55,8 +64,8 @@ async function handler(request: NextRequest) {
       id: "test",
       name: "Test Connection",
       apiEndpoint,
-      apiKey,
-      deploymentType: deploymentType || "cloud",
+      apiKey: apiKey || '',  // Empty string for local environments
+      deploymentType: isLocalEnv ? 'local' : (deploymentType || "cloud"),
       createdAt: new Date().toISOString(),
     };
 

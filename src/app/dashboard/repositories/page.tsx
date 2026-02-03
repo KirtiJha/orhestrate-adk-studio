@@ -747,10 +747,14 @@ export default function RepositoriesPage() {
   const [isLoadingDiff, setIsLoadingDiff] = useState(false);
   const [diffError, setDiffError] = useState<string | undefined>();
 
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
   // Handle compare component
   const handleCompare = useCallback(async (component: RepositoryComponent) => {
-    if (!activeEnv?.apiKey) {
-      toast.error("Please configure an environment first");
+    if (!activeEnv || !hasAuth) {
+      toast.error("Please connect to an environment first");
       return;
     }
 
@@ -786,12 +790,17 @@ export default function RepositoriesPage() {
 
       const endpoint = exportEndpoints[component.type];
       if (endpoint) {
+        const headers: Record<string, string> = {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-deployment": activeEnv.type || "local",
+        };
+        
+        if (activeEnv.apiKey) {
+          headers["x-orchestrate-apikey"] = activeEnv.apiKey;
+        }
+
         const remoteResponse = await fetch(endpoint, {
-          headers: {
-            "x-orchestrate-endpoint": activeEnv.url,
-            "x-orchestrate-apikey": activeEnv.apiKey,
-            "x-orchestrate-deployment": activeEnv.type || "local",
-          } as HeadersInit,
+          headers: headers as HeadersInit,
         });
 
         if (remoteResponse.ok) {
@@ -807,7 +816,7 @@ export default function RepositoriesPage() {
     } finally {
       setIsLoadingDiff(false);
     }
-  }, [activeEnv]);
+  }, [activeEnv, hasAuth]);
 
   // Handle folder selection from browser
   const handleFolderSelect = (path: string) => {
@@ -960,11 +969,11 @@ export default function RepositoriesPage() {
   // Open import wizard for a repository
   const handleOpenImportWizard = useCallback(
     (repo: Repository) => {
-      if (!activeEnv?.apiKey || selectedComponents.size === 0) return;
+      if (!hasAuth || selectedComponents.size === 0) return;
       setImportingRepo(repo);
       setShowImportWizard(true);
     },
-    [activeEnv, selectedComponents.size]
+    [hasAuth, selectedComponents.size]
   );
 
   // Handle import completion
@@ -1048,11 +1057,11 @@ export default function RepositoriesPage() {
       repo.components.some((c) => selectedComponents.has(c.id))
     );
     
-    if (firstRepoWithSelected && activeEnv?.apiKey) {
+    if (firstRepoWithSelected && hasAuth) {
       setImportingRepo(firstRepoWithSelected);
       setShowImportWizard(true);
     }
-  }, [repositories, selectedComponents, activeEnv]);
+  }, [repositories, selectedComponents, hasAuth]);
 
   // Count total selected across all repos
   const totalSelected = selectedComponents.size;
@@ -1061,7 +1070,7 @@ export default function RepositoriesPage() {
     0
   );
 
-  if (!activeEnv?.apiKey) {
+  if (!hasAuth) {
     return (
       <div className="space-y-6">
         <div>

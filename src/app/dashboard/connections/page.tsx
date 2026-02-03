@@ -76,6 +76,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedConnections } from "@/lib/hooks/use-dashboard-data";
@@ -564,8 +565,8 @@ export default function ConnectionsPage() {
             bValue = (b.environment || "").toLowerCase();
             break;
           case "created":
-            aValue = a.created_at ? new Date(a.created_at).getTime() : 0;
-            bValue = b.created_at ? new Date(b.created_at).getTime() : 0;
+            aValue = (a.created_on || a.createdOn) ? new Date(a.created_on || a.createdOn || "").getTime() : 0;
+            bValue = (b.created_on || b.createdOn) ? new Date(b.created_on || b.createdOn || "").getTime() : 0;
             break;
         }
 
@@ -702,7 +703,11 @@ export default function ConnectionsPage() {
     setDetailsOpen(true);
   };
 
-  if (!activeEnv?.apiKey) {
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
+  if (!activeEnv || !hasAuth) {
     return (
       <div className="space-y-6">
         <div>
@@ -714,9 +719,9 @@ export default function ConnectionsPage() {
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Link2 className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No API Key Set</h3>
+            <h3 className="text-lg font-semibold mb-2">No Environment Connected</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-md">
-              Please set an API key for your environment to view your
+              Please connect to an environment to view your
               connections.
             </p>
             <Button asChild>
@@ -777,7 +782,10 @@ export default function ConnectionsPage() {
               <code className="text-sm bg-muted p-2 rounded block">
                 orchestrate connections import -f ./connection.yaml
               </code>
-      </div>
+            </CardContent>
+          </CollapsibleContent>
+        </Card>
+      </Collapsible>
 
       {/* CLI Reference - Enhanced */}
       <CLICommandsCard

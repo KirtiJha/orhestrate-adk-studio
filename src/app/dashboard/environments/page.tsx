@@ -292,8 +292,12 @@ function EnvironmentCard({
   const [apiKey, setApiKey] = useState("");
   const [isConnecting, setIsConnecting] = useState(false);
 
+  // Check if this is a local environment (no API key needed)
+  const isLocalEnv = env.type === 'local' || env.url.includes('localhost');
+
   const handleConnect = async () => {
-    if (!env.apiKey) {
+    // Local environments don't need API key
+    if (!isLocalEnv && !env.apiKey) {
       setShowApiKeyDialog(true);
       return;
     }
@@ -407,7 +411,12 @@ function EnvironmentCard({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <EnvironmentTypeBadge type={env.type} />
-              {env.apiKey ? (
+              {isLocalEnv ? (
+                <Badge variant="outline" className="text-xs text-blue-600 border-blue-600">
+                  <Key className="h-3 w-3 mr-1" />
+                  No Auth Required
+                </Badge>
+              ) : env.apiKey ? (
                 <Badge variant="outline" className="text-xs text-green-600 border-green-600">
                   <Key className="h-3 w-3 mr-1" />
                   API Key Set
@@ -443,7 +452,7 @@ function EnvironmentCard({
                   ) : (
                     <Link className="h-3 w-3 mr-1" />
                   )}
-                  {env.apiKey ? 'Connect' : 'Set API Key'}
+                  {isLocalEnv ? 'Connect' : (env.apiKey ? 'Connect' : 'Set API Key')}
                 </Button>
               )}
             </div>
@@ -456,7 +465,7 @@ function EnvironmentCard({
         </CardContent>
       </Card>
 
-      {/* API Key Dialog */}
+      {/* API Key Dialog - only show for non-local environments */}
       <Dialog open={showApiKeyDialog} onOpenChange={setShowApiKeyDialog}>
         <DialogContent>
           <DialogHeader>
@@ -599,20 +608,30 @@ export default function EnvironmentsPage() {
 
   const handleConnect = async (name: string) => {
     const env = environments.find(e => e.name === name);
-    if (!env?.apiKey) {
+    if (!env) return;
+
+    // Local environments don't need API key
+    const isLocalEnv = env.type === 'local' || env.url.includes('localhost');
+    if (!isLocalEnv && !env.apiKey) {
       toast.error('Please set an API key first');
       return;
     }
 
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-orchestrate-endpoint': env.url,
+        'x-orchestrate-deployment': env.type || 'local',
+      };
+      
+      // Only include API key for remote environments
+      if (env.apiKey) {
+        headers['x-orchestrate-apikey'] = env.apiKey;
+      }
+
       const response = await fetch('/api/orchestrate/test-connection', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-orchestrate-endpoint': env.url,
-          'x-orchestrate-apikey': env.apiKey,
-          'x-orchestrate-deployment': env.type || 'local',
-        },
+        headers,
       });
 
       const data = await response.json();

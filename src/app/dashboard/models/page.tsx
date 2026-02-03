@@ -213,6 +213,19 @@ export default function ModelsPage() {
   const [detailSheetOpen, setDetailSheetOpen] = React.useState(false);
   const [sortConfig, setSortConfig] = React.useState<SortConfig<ModelSortColumn>>({ column: null, direction: null });
 
+  // Handle sort column changes
+  const handleSort = React.useCallback((column: ModelSortColumn) => {
+    setSortConfig((current) => {
+      if (current.column !== column) {
+        return { column, direction: "asc" };
+      }
+      if (current.direction === "asc") {
+        return { column, direction: "desc" };
+      }
+      return { column: null, direction: null };
+    });
+  }, []);
+
   const handleViewDetails = (model: ModelListEntry) => {
     setSelectedModel(model);
     setDetailSheetOpen(true);
@@ -255,8 +268,8 @@ export default function ModelsPage() {
             bValue = (b.id || b.name || "").toLowerCase();
             break;
           case "type":
-            aValue = (a.class || "chat").toLowerCase();
-            bValue = (b.class || "chat").toLowerCase();
+            aValue = (a.type || "chat").toLowerCase();
+            bValue = (b.type || "chat").toLowerCase();
             break;
           case "tags":
             aValue = (a.tags?.join(",") || "").toLowerCase();
@@ -280,7 +293,11 @@ export default function ModelsPage() {
     ).length,
   }), [models]);
 
-  if (!activeEnv?.apiKey) {
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
+  if (!hasAuth) {
     return (
       <div className="flex flex-col items-center justify-center h-[calc(100vh-200px)]">
         <AlertCircle className="h-12 w-12 text-muted-foreground mb-4" />
@@ -393,7 +410,7 @@ export default function ModelsPage() {
             <div className="flex flex-col items-center justify-center py-12">
               <AlertCircle className="h-12 w-12 text-destructive mb-4" />
               <p className="text-destructive font-medium">{error}</p>
-              <Button variant="outline" onClick={fetchModels} className="mt-4">
+              <Button variant="outline" onClick={() => refetch()} className="mt-4">
                 Try Again
               </Button>
             </div>
@@ -418,25 +435,25 @@ export default function ModelsPage() {
                     column="name"
                     label="Model"
                     sortConfig={sortConfig}
-                    onSort={setSortConfig}
+                    onSort={handleSort}
                   />
                   <SortableHeader<ModelSortColumn>
                     column="id"
                     label="ID"
                     sortConfig={sortConfig}
-                    onSort={setSortConfig}
+                    onSort={handleSort}
                   />
                   <SortableHeader<ModelSortColumn>
                     column="type"
                     label="Type"
                     sortConfig={sortConfig}
-                    onSort={setSortConfig}
+                    onSort={handleSort}
                   />
                   <SortableHeader<ModelSortColumn>
                     column="tags"
                     label="Tags"
                     sortConfig={sortConfig}
-                    onSort={setSortConfig}
+                    onSort={handleSort}
                   />
                   <TableHead className="w-[70px]"></TableHead>
                 </TableRow>

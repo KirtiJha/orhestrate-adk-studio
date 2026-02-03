@@ -174,7 +174,10 @@ export function SyncStatus() {
   
   // Manual sync handler
   const handleSync = useCallback(async () => {
-    if (!activeEnv?.isConnected || !activeEnv?.apiKey || isSyncing) return;
+    // Local environments don't need API key
+    const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+    const hasAuth = isLocalEnv || activeEnv?.apiKey;
+    if (!activeEnv?.isConnected || !hasAuth || isSyncing) return;
     
     setIsSyncing(true);
     try {
@@ -194,7 +197,10 @@ export function SyncStatus() {
     }
     
     // Don't start auto-sync if not connected or disabled
-    if (!autoSyncEnabled || !activeEnv?.isConnected || !activeEnv?.apiKey) {
+    // Local environments don't need API key
+    const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+    const hasAuth = isLocalEnv || activeEnv?.apiKey;
+    if (!autoSyncEnabled || !activeEnv?.isConnected || !hasAuth) {
       return;
     }
     

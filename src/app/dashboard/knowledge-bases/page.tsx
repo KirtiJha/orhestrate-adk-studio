@@ -508,6 +508,19 @@ export default function KnowledgeBasesPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [sortConfig, setSortConfig] = useState<SortConfig<KnowledgeBaseSortColumn>>({ column: null, direction: null });
 
+  // Handle sort column changes
+  const handleSort = useCallback((column: KnowledgeBaseSortColumn) => {
+    setSortConfig((current) => {
+      if (current.column !== column) {
+        return { column, direction: "asc" };
+      }
+      if (current.direction === "asc") {
+        return { column, direction: "desc" };
+      }
+      return { column: null, direction: null };
+    });
+  }, []);
+
   // Filter and sort knowledge bases
   const filteredKnowledgeBases = useMemo(() => {
     let result = knowledgeBases.filter((kb) => {
@@ -539,12 +552,12 @@ export default function KnowledgeBasesPage() {
             bValue = (b.display_name || b.displayName || b.name || "").toLowerCase();
             break;
           case "agents":
-            aValue = a.agents?.length || 0;
-            bValue = b.agents?.length || 0;
+            aValue = a.agent_references?.length || 0;
+            bValue = b.agent_references?.length || 0;
             break;
           case "model":
-            aValue = (a.vector_index?.embedding_model || a.embeddingModel || "").toLowerCase();
-            bValue = (b.vector_index?.embedding_model || b.embeddingModel || "").toLowerCase();
+            aValue = (a.vector_index?.embeddings_model_name || "").toLowerCase();
+            bValue = (b.vector_index?.embeddings_model_name || "").toLowerCase();
             break;
           case "status":
             aValue = (a.vector_index?.status || a.status || "").toLowerCase();
@@ -636,7 +649,10 @@ export default function KnowledgeBasesPage() {
   };
 
   // Check if connected
-  const isConnected = activeEnv?.isConnected && activeEnv?.apiKey;
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+  const isConnected = activeEnv?.isConnected && hasAuth;
   const error = fetchError?.message || null;
 
   return (
@@ -740,32 +756,32 @@ export default function KnowledgeBasesPage() {
                       column="name"
                       label="Name"
                       sortConfig={sortConfig}
-                      onSort={setSortConfig}
+                      onSort={handleSort}
                       className="w-[300px]"
                     />
                     <SortableHeader<KnowledgeBaseSortColumn>
                       column="agents"
                       label="Agents"
                       sortConfig={sortConfig}
-                      onSort={setSortConfig}
+                      onSort={handleSort}
                     />
                     <SortableHeader<KnowledgeBaseSortColumn>
                       column="model"
                       label="Embeddings Model"
                       sortConfig={sortConfig}
-                      onSort={setSortConfig}
+                      onSort={handleSort}
                     />
                     <SortableHeader<KnowledgeBaseSortColumn>
                       column="status"
                       label="Status"
                       sortConfig={sortConfig}
-                      onSort={setSortConfig}
+                      onSort={handleSort}
                     />
                     <SortableHeader<KnowledgeBaseSortColumn>
                       column="updated"
                       label="Updated"
                       sortConfig={sortConfig}
-                      onSort={setSortConfig}
+                      onSort={handleSort}
                     />
                     <TableHead className="w-[70px]">Actions</TableHead>
                   </TableRow>

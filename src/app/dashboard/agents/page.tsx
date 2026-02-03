@@ -1126,21 +1126,28 @@ export default function AgentsPage() {
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [isLoadingKBs, setIsLoadingKBs] = useState(false);
 
+  // Check if connected - local environments don't need API key
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
   // Fetch knowledge bases for lookup
   useEffect(() => {
     const fetchKnowledgeBases = async () => {
-      if (!activeEnv?.apiKey) return;
+      if (!hasAuth) return;
       
       setIsLoadingKBs(true);
       try {
-        const response = await fetch('/api/orchestrate/knowledge-bases', {
-          headers: {
-            'Content-Type': 'application/json',
-            'x-orchestrate-endpoint': activeEnv.url,
-            'x-orchestrate-apikey': activeEnv.apiKey,
-            'x-orchestrate-deployment': activeEnv.type || 'local',
-          },
-        });
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'x-orchestrate-endpoint': activeEnv!.url,
+          'x-orchestrate-deployment': activeEnv!.type || 'local',
+        };
+        
+        if (activeEnv?.apiKey) {
+          headers['x-orchestrate-apikey'] = activeEnv.apiKey;
+        }
+
+        const response = await fetch('/api/orchestrate/knowledge-bases', { headers });
         const data = await response.json();
         if (response.ok && data.success) {
           setKnowledgeBases(data.data || []);
@@ -1153,7 +1160,7 @@ export default function AgentsPage() {
     };
 
     fetchKnowledgeBases();
-  }, [activeEnv?.apiKey, activeEnv?.url, activeEnv?.type]);
+  }, [hasAuth, activeEnv?.url, activeEnv?.type, activeEnv?.apiKey]);
 
   // Create a map for knowledge base lookup by ID
   const knowledgeBasesMap = useMemo(() => {
@@ -1463,7 +1470,7 @@ export default function AgentsPage() {
 
   // Handle viewing agent YAML
   const handleViewYaml = useCallback(async (agent: ExtendedAgent) => {
-    if (!activeEnv?.apiKey) return;
+    if (!hasAuth) return;
 
     setYamlAgent(agent);
     setYamlEditorOpen(true);
@@ -1472,12 +1479,17 @@ export default function AgentsPage() {
     setYamlContent("");
 
     try {
+      const headers: Record<string, string> = {
+        "x-orchestrate-endpoint": activeEnv!.url,
+        "x-orchestrate-deployment": activeEnv!.type || 'local',
+      };
+      
+      if (activeEnv?.apiKey) {
+        headers["x-orchestrate-apikey"] = activeEnv.apiKey;
+      }
+
       const response = await fetch(`/api/orchestrate/agents/${agent.id}/export`, {
-        headers: {
-          "x-orchestrate-endpoint": activeEnv.url,
-          "x-orchestrate-apikey": activeEnv.apiKey,
-          "x-orchestrate-deployment": activeEnv.type || 'local',
-        } as HeadersInit,
+        headers: headers as HeadersInit,
       });
 
       if (!response.ok) {

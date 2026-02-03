@@ -136,18 +136,30 @@ export class OrchestrateClient {
   private authType: AuthType;
   private accessToken?: string;
   private tokenExpiry?: Date;
+  private isLocalEnvironment: boolean;
 
   constructor(instance: OrchestrateInstance) {
     this.apiEndpoint = instance.apiEndpoint.replace(/\/$/, "");
     this.apiKey = instance.apiKey;
     this.authorizationUrl = instance.authorizationUrl;
     this.authType = inferAuthType(this.apiEndpoint);
+    // Check if this is a local environment (no auth needed)
+    this.isLocalEnvironment = instance.deploymentType === 'local' || 
+      this.apiEndpoint.includes('localhost') ||
+      this.apiEndpoint.includes('127.0.0.1');
   }
 
   /**
    * Exchange API key for access token via IAM/MCSP
+   * For local environments, no token exchange is needed
    */
   private async exchangeToken(): Promise<string> {
+    // Local environments don't need authentication
+    if (this.isLocalEnvironment) {
+      secureLog.info('Local environment - skipping token exchange');
+      return '';
+    }
+
     // Check if we have a valid cached token
     if (this.accessToken && this.tokenExpiry && this.tokenExpiry > new Date()) {
       return this.accessToken;
@@ -249,14 +261,23 @@ export class OrchestrateClient {
 
   /**
    * Get authorization headers with proper token
+   * For local environments, no Authorization header is needed
    */
   private async getHeaders(): Promise<HeadersInit> {
-    const token = await this.exchangeToken();
-    return {
-      Authorization: `Bearer ${token}`,
+    const headers: HeadersInit = {
       "Content-Type": "application/json",
       Accept: "application/json",
     };
+
+    // Local environments don't need authorization
+    if (!this.isLocalEnvironment) {
+      const token = await this.exchangeToken();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    }
+
+    return headers;
   }
 
   /**
