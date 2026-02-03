@@ -19,6 +19,7 @@ import {
   Settings,
   FileCode,
   RefreshCw,
+  Brain,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,8 @@ import {
   useCachedTools, 
   useCachedToolkits, 
   useCachedConnections,
+  useCachedKnowledgeBases,
+  useCachedModels,
 } from "@/lib/hooks/use-dashboard-data";
 import Link from "next/link";
 
@@ -57,7 +60,7 @@ function StatCard({
   href: string;
   trend?: { value: number; label: string };
   isLoading?: boolean;
-  color?: "primary" | "blue" | "green" | "orange" | "purple";
+  color?: "primary" | "blue" | "green" | "orange" | "purple" | "cyan" | "pink";
 }) {
   const colorClasses = {
     primary: "bg-primary/10 text-primary",
@@ -65,6 +68,8 @@ function StatCard({
     green: "bg-green-500/10 text-green-500",
     orange: "bg-orange-500/10 text-orange-500",
     purple: "bg-purple-500/10 text-purple-500",
+    cyan: "bg-cyan-500/10 text-cyan-500",
+    pink: "bg-pink-500/10 text-pink-500",
   };
 
   return (
@@ -192,37 +197,107 @@ function EnvironmentStatusCard({
   );
 }
 
-// Quick action card
+// Quick action card with color support
 function QuickActionCard({ 
   title, 
   description, 
   icon: Icon, 
   href,
-  badge
+  badge,
+  color = "primary"
 }: { 
   title: string; 
   description: string; 
   icon: React.ElementType; 
   href: string;
   badge?: string;
+  color?: "primary" | "blue" | "green" | "orange" | "purple" | "cyan" | "pink" | "indigo" | "amber";
 }) {
+  const colorClasses = {
+    primary: {
+      bg: "bg-primary/10 group-hover:bg-primary/20",
+      icon: "text-primary",
+      hover: "group-hover:text-primary",
+      border: "hover:border-primary/50",
+      badge: "bg-primary/10 text-primary border-primary/20",
+    },
+    blue: {
+      bg: "bg-blue-500/10 group-hover:bg-blue-500/20",
+      icon: "text-blue-500",
+      hover: "group-hover:text-blue-500",
+      border: "hover:border-blue-500/50",
+      badge: "bg-blue-500/10 text-blue-600 border-blue-500/20",
+    },
+    green: {
+      bg: "bg-green-500/10 group-hover:bg-green-500/20",
+      icon: "text-green-500",
+      hover: "group-hover:text-green-500",
+      border: "hover:border-green-500/50",
+      badge: "bg-green-500/10 text-green-600 border-green-500/20",
+    },
+    orange: {
+      bg: "bg-orange-500/10 group-hover:bg-orange-500/20",
+      icon: "text-orange-500",
+      hover: "group-hover:text-orange-500",
+      border: "hover:border-orange-500/50",
+      badge: "bg-orange-500/10 text-orange-600 border-orange-500/20",
+    },
+    purple: {
+      bg: "bg-purple-500/10 group-hover:bg-purple-500/20",
+      icon: "text-purple-500",
+      hover: "group-hover:text-purple-500",
+      border: "hover:border-purple-500/50",
+      badge: "bg-purple-500/10 text-purple-600 border-purple-500/20",
+    },
+    cyan: {
+      bg: "bg-cyan-500/10 group-hover:bg-cyan-500/20",
+      icon: "text-cyan-500",
+      hover: "group-hover:text-cyan-500",
+      border: "hover:border-cyan-500/50",
+      badge: "bg-cyan-500/10 text-cyan-600 border-cyan-500/20",
+    },
+    pink: {
+      bg: "bg-pink-500/10 group-hover:bg-pink-500/20",
+      icon: "text-pink-500",
+      hover: "group-hover:text-pink-500",
+      border: "hover:border-pink-500/50",
+      badge: "bg-pink-500/10 text-pink-600 border-pink-500/20",
+    },
+    indigo: {
+      bg: "bg-indigo-500/10 group-hover:bg-indigo-500/20",
+      icon: "text-indigo-500",
+      hover: "group-hover:text-indigo-500",
+      border: "hover:border-indigo-500/50",
+      badge: "bg-indigo-500/10 text-indigo-600 border-indigo-500/20",
+    },
+    amber: {
+      bg: "bg-amber-500/10 group-hover:bg-amber-500/20",
+      icon: "text-amber-500",
+      hover: "group-hover:text-amber-500",
+      border: "hover:border-amber-500/50",
+      badge: "bg-amber-500/10 text-amber-600 border-amber-500/20",
+    },
+  };
+
+  const colors = colorClasses[color];
+
   return (
     <Link href={href}>
-      <Card className="hover:bg-accent/50 transition-all cursor-pointer group h-full hover:shadow-md hover:border-primary/50">
+      <Card className={`hover:bg-accent/50 transition-all cursor-pointer group h-full hover:shadow-md ${colors.border}`}>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
-            <div className="p-2.5 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-              <Icon className="h-5 w-5 text-primary" />
+            <div className={`p-2.5 rounded-lg ${colors.bg} transition-colors`}>
+              <Icon className={`h-5 w-5 ${colors.icon}`} />
             </div>
             {badge && (
-              <Badge variant="secondary" className="text-xs">
+              <Badge variant="outline" className={`text-xs ${colors.badge}`}>
                 {badge}
               </Badge>
             )}
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          <h3 className="font-semibold mb-1 group-hover:text-primary transition-colors">
+          <h3 className={`font-semibold mb-1 ${colors.hover} transition-colors`}>
             {title}
           </h3>
           <p className="text-sm text-muted-foreground">{description}</p>
@@ -238,21 +313,27 @@ function ResourceBreakdown({
   tools, 
   toolkits, 
   connections,
+  knowledgeBases,
+  models,
   isLoading 
 }: { 
   agents: number;
   tools: number;
   toolkits: number;
   connections: number;
+  knowledgeBases: number;
+  models: number;
   isLoading: boolean;
 }) {
-  const total = agents + tools + toolkits + connections;
+  const total = agents + tools + toolkits + connections + knowledgeBases + models;
   
   const resources = [
     { name: "Agents", count: agents, color: "bg-blue-500", percent: total ? (agents / total) * 100 : 0 },
     { name: "Tools", count: tools, color: "bg-green-500", percent: total ? (tools / total) * 100 : 0 },
     { name: "Toolkits", count: toolkits, color: "bg-purple-500", percent: total ? (toolkits / total) * 100 : 0 },
     { name: "Connections", count: connections, color: "bg-orange-500", percent: total ? (connections / total) * 100 : 0 },
+    { name: "Knowledge Bases", count: knowledgeBases, color: "bg-cyan-500", percent: total ? (knowledgeBases / total) * 100 : 0 },
+    { name: "Models", count: models, color: "bg-pink-500", percent: total ? (models / total) * 100 : 0 },
   ];
 
   if (isLoading) {
@@ -262,7 +343,7 @@ function ResourceBreakdown({
           <CardTitle className="text-base">Resource Distribution</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {[1, 2, 3, 4].map((i) => (
+          {[1, 2, 3, 4, 5, 6].map((i) => (
             <div key={i} className="space-y-2">
               <div className="flex justify-between">
                 <div className="h-4 w-24 bg-muted animate-pulse rounded" />
@@ -317,17 +398,21 @@ export default function DashboardPage() {
   const { data: tools, isLoading: toolsLoading } = useCachedTools();
   const { data: toolkits, isLoading: toolkitsLoading } = useCachedToolkits();
   const { data: connections, isLoading: connectionsLoading } = useCachedConnections();
+  const { data: knowledgeBases, isLoading: knowledgeBasesLoading } = useCachedKnowledgeBases();
+  const { data: models, isLoading: modelsLoading } = useCachedModels();
 
   const isConnected = activeEnv?.isConnected && activeEnv?.apiKey;
-  const isAnyLoading = agentsLoading || toolsLoading || toolkitsLoading || connectionsLoading;
+  const isAnyLoading = agentsLoading || toolsLoading || toolkitsLoading || connectionsLoading || knowledgeBasesLoading || modelsLoading;
 
   // Stats
   const agentCount = Array.isArray(agents) ? agents.length : 0;
   const toolCount = Array.isArray(tools) ? tools.length : 0;
   const toolkitCount = Array.isArray(toolkits) ? toolkits.length : 0;
   const connectionCount = Array.isArray(connections) ? connections.length : 0;
+  const knowledgeBaseCount = Array.isArray(knowledgeBases) ? knowledgeBases.length : 0;
+  const modelCount = Array.isArray(models) ? models.length : 0;
 
-  // Quick actions
+  // Quick actions with individual colors
   const quickActions = [
     {
       title: "Import from Repository",
@@ -335,36 +420,42 @@ export default function DashboardPage() {
       href: "/dashboard/import",
       icon: FileCode,
       badge: "Popular",
+      color: "indigo" as const,
     },
     {
       title: "Manage Agents",
       description: "Create, configure, and deploy AI agents",
       href: "/dashboard/agents",
       icon: Bot,
+      color: "blue" as const,
     },
     {
       title: "Browse Tools",
       description: "Explore available tools and their capabilities",
       href: "/dashboard/tools",
       icon: Wrench,
+      color: "green" as const,
     },
     {
       title: "Knowledge Bases",
       description: "Manage knowledge bases for RAG-enabled agents",
       href: "/dashboard/knowledge-bases",
       icon: Database,
+      color: "cyan" as const,
     },
     {
       title: "Connections",
       description: "Configure API connections and credentials",
       href: "/dashboard/connections",
       icon: Link2,
+      color: "orange" as const,
     },
     {
       title: "Environments",
       description: "Manage Orchestrate environments and API keys",
       href: "/dashboard/environments",
       icon: Globe,
+      color: "purple" as const,
     },
   ];
 
@@ -397,7 +488,7 @@ export default function DashboardPage() {
 
       {/* Stats Grid */}
       {isConnected && (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <StatCard
             title="Agents"
             value={agentCount}
@@ -434,6 +525,24 @@ export default function DashboardPage() {
             isLoading={connectionsLoading}
             color="orange"
           />
+          <StatCard
+            title="Knowledge Bases"
+            value={knowledgeBaseCount}
+            description="RAG data sources"
+            icon={Database}
+            href="/dashboard/knowledge-bases"
+            isLoading={knowledgeBasesLoading}
+            color="cyan"
+          />
+          <StatCard
+            title="Models"
+            value={modelCount}
+            description="AI models"
+            icon={Brain}
+            href="/dashboard/models"
+            isLoading={modelsLoading}
+            color="pink"
+          />
         </div>
       )}
 
@@ -464,6 +573,8 @@ export default function DashboardPage() {
               tools={toolCount}
               toolkits={toolkitCount}
               connections={connectionCount}
+              knowledgeBases={knowledgeBaseCount}
+              models={modelCount}
               isLoading={isAnyLoading}
             />
           </div>
@@ -473,25 +584,50 @@ export default function DashboardPage() {
       {/* CLI Reference */}
       <div className="space-y-4">
         <div className="flex items-center gap-2">
-          <BookOpen className="h-5 w-5 text-muted-foreground" />
+          <div className="p-1.5 rounded-lg bg-amber-500/10">
+            <BookOpen className="h-5 w-5 text-amber-500" />
+          </div>
           <h2 className="text-xl font-semibold">CLI Quick Reference</h2>
         </div>
-        <Card>
+        <Card className="border-amber-500/20">
           <CardContent className="pt-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                { cmd: "orchestrate agents list", desc: "List all agents" },
-                { cmd: "orchestrate tools list", desc: "List all tools" },
-                { cmd: "orchestrate toolkits list", desc: "List toolkits" },
-                { cmd: "orchestrate connections list", desc: "List connections" },
-              ].map((item) => (
-                <div key={item.cmd} className="space-y-1.5">
-                  <code className="block text-sm bg-muted px-3 py-2 rounded-md font-mono">
-                    {item.cmd}
-                  </code>
-                  <p className="text-xs text-muted-foreground pl-1">{item.desc}</p>
+              <div className="space-y-2 group">
+                <div className="flex items-center gap-2">
+                  <Bot className="h-4 w-4 text-blue-500" />
+                  <p className="text-xs font-medium text-muted-foreground">List all agents</p>
                 </div>
-              ))}
+                <code className="block text-sm bg-blue-500/5 border border-blue-500/20 px-3 py-2 rounded-md font-mono text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition-colors cursor-pointer">
+                  orchestrate agents list
+                </code>
+              </div>
+              <div className="space-y-2 group">
+                <div className="flex items-center gap-2">
+                  <Wrench className="h-4 w-4 text-green-500" />
+                  <p className="text-xs font-medium text-muted-foreground">List all tools</p>
+                </div>
+                <code className="block text-sm bg-green-500/5 border border-green-500/20 px-3 py-2 rounded-md font-mono text-green-600 dark:text-green-400 hover:bg-green-500/10 transition-colors cursor-pointer">
+                  orchestrate tools list
+                </code>
+              </div>
+              <div className="space-y-2 group">
+                <div className="flex items-center gap-2">
+                  <Package className="h-4 w-4 text-purple-500" />
+                  <p className="text-xs font-medium text-muted-foreground">List toolkits</p>
+                </div>
+                <code className="block text-sm bg-purple-500/5 border border-purple-500/20 px-3 py-2 rounded-md font-mono text-purple-600 dark:text-purple-400 hover:bg-purple-500/10 transition-colors cursor-pointer">
+                  orchestrate toolkits list
+                </code>
+              </div>
+              <div className="space-y-2 group">
+                <div className="flex items-center gap-2">
+                  <Link2 className="h-4 w-4 text-orange-500" />
+                  <p className="text-xs font-medium text-muted-foreground">List connections</p>
+                </div>
+                <code className="block text-sm bg-orange-500/5 border border-orange-500/20 px-3 py-2 rounded-md font-mono text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 transition-colors cursor-pointer">
+                  orchestrate connections list
+                </code>
+              </div>
             </div>
           </CardContent>
         </Card>

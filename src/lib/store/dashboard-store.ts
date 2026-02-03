@@ -2,7 +2,7 @@
  * Zustand Store for Dashboard State with Caching
  */
 import { create } from "zustand";
-import type { DashboardStats, Agent, Tool, Toolkit, Connection } from "@/types/orchestrate";
+import type { DashboardStats, Agent, Tool, Toolkit, Connection, KnowledgeBase, ModelListEntry } from "@/types/orchestrate";
 
 // Cache metadata interface
 interface CacheState {
@@ -20,6 +20,8 @@ interface DashboardState {
   tools: Tool[];
   toolkits: Toolkit[];
   connections: Connection[];
+  knowledgeBases: KnowledgeBase[];
+  models: ModelListEntry[];
   stats: DashboardStats;
 
   // Cache metadata for each data type
@@ -27,6 +29,8 @@ interface DashboardState {
   toolsCache: CacheState;
   toolkitsCache: CacheState;
   connectionsCache: CacheState;
+  knowledgeBasesCache: CacheState;
+  modelsCache: CacheState;
 
   // UI State
   isLoading: boolean;
@@ -40,6 +44,8 @@ interface DashboardState {
   setTools: (tools: Tool[]) => void;
   setToolkits: (toolkits: Toolkit[]) => void;
   setConnections: (connections: Connection[]) => void;
+  setKnowledgeBases: (knowledgeBases: KnowledgeBase[]) => void;
+  setModels: (models: ModelListEntry[]) => void;
   setStats: (stats: DashboardStats) => void;
   
   // Actions - Cache state setters
@@ -47,6 +53,8 @@ interface DashboardState {
   setToolsCacheState: (state: Partial<CacheState>) => void;
   setToolkitsCacheState: (state: Partial<CacheState>) => void;
   setConnectionsCacheState: (state: Partial<CacheState>) => void;
+  setKnowledgeBasesCacheState: (state: Partial<CacheState>) => void;
+  setModelsCacheState: (state: Partial<CacheState>) => void;
   
   // Actions - UI state
   setLoading: (loading: boolean) => void;
@@ -61,6 +69,8 @@ interface DashboardState {
   isToolsCacheValid: () => boolean;
   isToolkitsCacheValid: () => boolean;
   isConnectionsCacheValid: () => boolean;
+  isKnowledgeBasesCacheValid: () => boolean;
+  isModelsCacheValid: () => boolean;
   
   // Invalidate all caches (call on instance change)
   invalidateAllCaches: () => void;
@@ -81,11 +91,15 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   tools: [],
   toolkits: [],
   connections: [],
+  knowledgeBases: [],
+  models: [],
   stats: {
     totalAgents: 0,
     totalTools: 0,
     totalToolkits: 0,
     totalConnections: 0,
+    totalKnowledgeBases: 0,
+    totalModels: 0,
   },
   
   // Initial cache states
@@ -93,6 +107,8 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   toolsCache: { ...initialCacheState },
   toolkitsCache: { ...initialCacheState },
   connectionsCache: { ...initialCacheState },
+  knowledgeBasesCache: { ...initialCacheState },
+  modelsCache: { ...initialCacheState },
   
   isLoading: false,
   isInitializing: false,
@@ -153,6 +169,32 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     get().refreshStats();
   },
 
+  setKnowledgeBases: (knowledgeBases) => {
+    set({ 
+      knowledgeBases,
+      knowledgeBasesCache: {
+        ...get().knowledgeBasesCache,
+        lastFetched: Date.now(),
+        isFetching: false,
+        error: null,
+      }
+    });
+    get().refreshStats();
+  },
+
+  setModels: (models) => {
+    set({ 
+      models,
+      modelsCache: {
+        ...get().modelsCache,
+        lastFetched: Date.now(),
+        isFetching: false,
+        error: null,
+      }
+    });
+    get().refreshStats();
+  },
+
   // Cache state setters
   setAgentsCacheState: (state) => {
     set((prev) => ({
@@ -175,6 +217,18 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   setConnectionsCacheState: (state) => {
     set((prev) => ({
       connectionsCache: { ...prev.connectionsCache, ...state },
+    }));
+  },
+
+  setKnowledgeBasesCacheState: (state) => {
+    set((prev) => ({
+      knowledgeBasesCache: { ...prev.knowledgeBasesCache, ...state },
+    }));
+  },
+
+  setModelsCacheState: (state) => {
+    set((prev) => ({
+      modelsCache: { ...prev.modelsCache, ...state },
     }));
   },
 
@@ -203,6 +257,18 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     return Date.now() - connectionsCache.lastFetched < CACHE_TTL;
   },
 
+  isKnowledgeBasesCacheValid: () => {
+    const { knowledgeBasesCache } = get();
+    if (!knowledgeBasesCache.lastFetched) return false;
+    return Date.now() - knowledgeBasesCache.lastFetched < CACHE_TTL;
+  },
+
+  isModelsCacheValid: () => {
+    const { modelsCache } = get();
+    if (!modelsCache.lastFetched) return false;
+    return Date.now() - modelsCache.lastFetched < CACHE_TTL;
+  },
+
   // Invalidate all caches (useful when switching instances)
   invalidateAllCaches: () => {
     set({
@@ -210,10 +276,14 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       tools: [],
       toolkits: [],
       connections: [],
+      knowledgeBases: [],
+      models: [],
       agentsCache: { ...initialCacheState },
       toolsCache: { ...initialCacheState },
       toolkitsCache: { ...initialCacheState },
       connectionsCache: { ...initialCacheState },
+      knowledgeBasesCache: { ...initialCacheState },
+      modelsCache: { ...initialCacheState },
       isInitialized: false,
     });
     get().refreshStats();
@@ -235,7 +305,9 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
         totalTools: state.tools.length,
         totalToolkits: state.toolkits.length,
         totalConnections: state.connections.length,
+        totalKnowledgeBases: state.knowledgeBases.length,
+        totalModels: state.models.length,
       },
     });
   },
-}));;
+}));

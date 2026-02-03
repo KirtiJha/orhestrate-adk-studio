@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { useEnvironmentStore } from '@/lib/store';
+import { useCachedModels, invalidateModelsCache } from '@/lib/hooks/use-dashboard-data';
 import {
   Card,
   CardContent,
@@ -197,56 +198,15 @@ export default function ModelsPage() {
     () => environments.find((e) => e.name === activeEnvironmentName),
     [environments, activeEnvironmentName]
   );
-  const [models, setModels] = React.useState<ModelListEntry[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  
+  // Use cached models
+  const { data: models, isLoading: loading, error: fetchError, refetch } = useCachedModels();
+  const error = fetchError?.message || null;
+  
   const [searchQuery, setSearchQuery] = React.useState('');
   const [filterType, setFilterType] = React.useState<'all' | 'recommended'>('all');
   const [selectedModel, setSelectedModel] = React.useState<ModelListEntry | null>(null);
   const [detailSheetOpen, setDetailSheetOpen] = React.useState(false);
-  const [isFallback, setIsFallback] = React.useState(false);
-
-  const fetchModels = React.useCallback(async () => {
-    if (!activeEnv?.apiKey) {
-      setError('No environment selected');
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    setIsFallback(false);
-
-    try {
-      const response = await fetch('/api/orchestrate/models', {
-        headers: {
-          'x-orchestrate-endpoint': activeEnv.url,
-          'x-orchestrate-apikey': activeEnv.apiKey,
-          'x-orchestrate-deployment': activeEnv.type || 'local',
-        },
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to fetch models');
-      }
-
-      const data = await response.json();
-      setModels(data.data || []);
-      
-      if (data.fallback) {
-        setIsFallback(true);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch models');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeEnv?.apiKey, activeEnv?.url, activeEnv?.type]);
-
-  React.useEffect(() => {
-    fetchModels();
-  }, [fetchModels]);
 
   const handleViewDetails = (model: ModelListEntry) => {
     setSelectedModel(model);
@@ -305,13 +265,13 @@ export default function ModelsPage() {
             View available LLM chat models for your agents
           </p>
         </div>
-        <Button onClick={fetchModels} disabled={loading}>
+        <Button onClick={() => refetch()} disabled={loading}>
           <RefreshCw className={cn('h-4 w-4 mr-2', loading && 'animate-spin')} />
           Refresh
         </Button>
       </div>
 
-      {isFallback && (
+      {models.length > 0 && error && (
         <div className="flex items-center gap-2 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-600 dark:text-yellow-400">
           <AlertCircle className="h-5 w-5 flex-shrink-0" />
           <span className="text-sm">

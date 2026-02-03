@@ -122,6 +122,8 @@ export function SyncStatus() {
   const toolsCache = useDashboardStore((state) => state.toolsCache);
   const toolkitsCache = useDashboardStore((state) => state.toolkitsCache);
   const connectionsCache = useDashboardStore((state) => state.connectionsCache);
+  const knowledgeBasesCache = useDashboardStore((state) => state.knowledgeBasesCache);
+  const modelsCache = useDashboardStore((state) => state.modelsCache);
   
   // Auto-sync settings
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
@@ -138,18 +140,22 @@ export function SyncStatus() {
       toolsCache.lastFetched,
       toolkitsCache.lastFetched,
       connectionsCache.lastFetched,
+      knowledgeBasesCache.lastFetched,
+      modelsCache.lastFetched,
     ].filter((t): t is number => t !== null);
     
     return times.length > 0 ? Math.max(...times) : null;
-  }, [agentsCache.lastFetched, toolsCache.lastFetched, toolkitsCache.lastFetched, connectionsCache.lastFetched]);
+  }, [agentsCache.lastFetched, toolsCache.lastFetched, toolkitsCache.lastFetched, connectionsCache.lastFetched, knowledgeBasesCache.lastFetched, modelsCache.lastFetched]);
   
   // Check if any data is loading
   const isAnyLoading = agentsCache.isFetching || toolsCache.isFetching || 
-                       toolkitsCache.isFetching || connectionsCache.isFetching;
+                       toolkitsCache.isFetching || connectionsCache.isFetching ||
+                       knowledgeBasesCache.isFetching || modelsCache.isFetching;
   
   // Check if there are any errors
   const hasErrors = !!(agentsCache.error || toolsCache.error || 
-                      toolkitsCache.error || connectionsCache.error);
+                      toolkitsCache.error || connectionsCache.error ||
+                      knowledgeBasesCache.error || modelsCache.error);
   
   // Load settings from localStorage on mount
   useEffect(() => {

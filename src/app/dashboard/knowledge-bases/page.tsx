@@ -83,6 +83,7 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
+import { useCachedKnowledgeBases, invalidateKnowledgeBasesCache } from "@/lib/hooks/use-dashboard-data";
 import type { KnowledgeBase } from "@/types/orchestrate";
 
 function formatRelativeTime(dateString?: string): string {
@@ -491,9 +492,9 @@ export default function KnowledgeBasesPage() {
     [environments, activeEnvironmentName]
   );
 
-  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Use cached knowledge bases
+  const { data: knowledgeBases, isLoading, error: fetchError, refetch } = useCachedKnowledgeBases();
+  
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedKB, setSelectedKB] = useState<KnowledgeBase | null>(null);
@@ -501,40 +502,6 @@ export default function KnowledgeBasesPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [kbToDelete, setKbToDelete] = useState<KnowledgeBase | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-
-  // Fetch knowledge bases
-  const fetchKnowledgeBases = useCallback(async () => {
-    if (!activeEnv?.apiKey) return;
-
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const response = await fetch('/api/orchestrate/knowledge-bases', {
-        headers: {
-          'Content-Type': 'application/json',
-          'x-orchestrate-endpoint': activeEnv.url,
-          'x-orchestrate-apikey': activeEnv.apiKey,
-          'x-orchestrate-deployment': activeEnv.type || 'local',
-        },
-      });
-      const data = await response.json();
-
-      if (response.ok && data.success) {
-        setKnowledgeBases(data.data || []);
-      } else {
-        setError(data.error || 'Failed to fetch knowledge bases');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch knowledge bases');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [activeEnv?.apiKey, activeEnv?.url, activeEnv?.type]);
-
-  useEffect(() => {
-    fetchKnowledgeBases();
-  }, [fetchKnowledgeBases]);
 
   // Filter knowledge bases
   const filteredKnowledgeBases = useMemo(() => {
@@ -585,7 +552,9 @@ export default function KnowledgeBasesPage() {
 
       if (result.success) {
         toast.success(`Knowledge base "${kbToDelete.display_name || kbToDelete.displayName || kbToDelete.name}" deleted successfully`);
-        fetchKnowledgeBases();
+        // Invalidate cache and refetch
+        invalidateKnowledgeBasesCache();
+        refetch();
       } else {
         toast.error(result.error || "Failed to delete knowledge base");
       }
@@ -596,7 +565,7 @@ export default function KnowledgeBasesPage() {
       setDeleteDialogOpen(false);
       setKbToDelete(null);
     }
-  }, [kbToDelete, activeEnv, fetchKnowledgeBases]);
+  }, [kbToDelete, activeEnv, refetch]);
 
   const getStatusBadge = (kb: KnowledgeBase) => {
     // Get status from vector_index or fallback
@@ -626,6 +595,7 @@ export default function KnowledgeBasesPage() {
 
   // Check if connected
   const isConnected = activeEnv?.isConnected && activeEnv?.apiKey;
+  const error = fetchError?.message || null;
 
   return (
     <div className="space-y-6">
@@ -644,7 +614,7 @@ export default function KnowledgeBasesPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => fetchKnowledgeBases()}
+            onClick={() => refetch()}
             disabled={isLoading || !isConnected}
           >
             <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
@@ -704,7 +674,7 @@ export default function KnowledgeBasesPage() {
               <AlertCircle className="h-12 w-12 text-destructive mb-4" />
               <h3 className="font-semibold text-lg mb-2">Failed to Load</h3>
               <p className="text-muted-foreground max-w-sm mb-4">{error}</p>
-              <Button onClick={() => fetchKnowledgeBases()} variant="outline" size="sm">
+              <Button onClick={() => refetch()} variant="outline" size="sm">
                 <RefreshCw className="h-4 w-4 mr-2" />
                 Retry
               </Button>

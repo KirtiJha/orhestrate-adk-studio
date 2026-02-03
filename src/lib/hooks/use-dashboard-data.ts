@@ -26,6 +26,8 @@ export function useDashboardData() {
     tools,
     toolkits,
     connections,
+    knowledgeBases,
+    models,
     stats,
     
     // Cache metadata
@@ -33,12 +35,16 @@ export function useDashboardData() {
     toolsCache,
     toolkitsCache,
     connectionsCache,
+    knowledgeBasesCache,
+    modelsCache,
     
     // Cache validators
     isAgentsCacheValid,
     isToolsCacheValid,
     isToolkitsCacheValid,
     isConnectionsCacheValid,
+    isKnowledgeBasesCacheValid,
+    isModelsCacheValid,
     
     // State
     isInitializing,
@@ -49,10 +55,14 @@ export function useDashboardData() {
     setTools,
     setToolkits,
     setConnections,
+    setKnowledgeBases,
+    setModels,
     setAgentsCacheState,
     setToolsCacheState,
     setToolkitsCacheState,
     setConnectionsCacheState,
+    setKnowledgeBasesCacheState,
+    setModelsCacheState,
     setInitializing,
     setInitialized,
     invalidateAllCaches,
@@ -203,6 +213,74 @@ export function useDashboardData() {
     }
   }, [getHeaders, isConnectionsCacheValid, connectionsCache.isFetching, setConnections, setConnectionsCacheState]);
 
+  // Fetch knowledge bases
+  const fetchKnowledgeBases = useCallback(async (options?: FetchOptions) => {
+    const headers = getHeaders();
+    if (!headers) return;
+    
+    if (!options?.force && isKnowledgeBasesCacheValid()) {
+      return;
+    }
+
+    if (knowledgeBasesCache.isFetching) return;
+
+    setKnowledgeBasesCacheState({ isFetching: true, error: null });
+
+    try {
+      const response = await fetch('/api/orchestrate/knowledge-bases', { headers });
+      const data = await response.json();
+      
+      if (response.ok && data.success) {
+        setKnowledgeBases(data.data || []);
+      } else {
+        setKnowledgeBasesCacheState({ 
+          isFetching: false, 
+          error: data.error || 'Failed to fetch knowledge bases' 
+        });
+      }
+    } catch (error) {
+      setKnowledgeBasesCacheState({ 
+        isFetching: false, 
+        error: error instanceof Error ? error.message : 'Failed to fetch knowledge bases' 
+      });
+    }
+  }, [getHeaders, isKnowledgeBasesCacheValid, knowledgeBasesCache.isFetching, setKnowledgeBases, setKnowledgeBasesCacheState]);
+
+  // Fetch models
+  const fetchModels = useCallback(async (options?: FetchOptions) => {
+    const headers = getHeaders();
+    if (!headers) return;
+    
+    if (!options?.force && isModelsCacheValid()) {
+      return;
+    }
+
+    if (modelsCache.isFetching) return;
+
+    setModelsCacheState({ isFetching: true, error: null });
+
+    try {
+      const response = await fetch('/api/orchestrate/models', { headers });
+      const data = await response.json();
+      
+      if (response.ok && data.success) {
+        // Models API returns { resources: [...] }
+        const modelsList = data.data?.resources || data.data || [];
+        setModels(modelsList);
+      } else {
+        setModelsCacheState({ 
+          isFetching: false, 
+          error: data.error || 'Failed to fetch models' 
+        });
+      }
+    } catch (error) {
+      setModelsCacheState({ 
+        isFetching: false, 
+        error: error instanceof Error ? error.message : 'Failed to fetch models' 
+      });
+    }
+  }, [getHeaders, isModelsCacheValid, modelsCache.isFetching, setModels, setModelsCacheState]);
+
   // Fetch all data
   const fetchAllData = useCallback(async (options?: FetchOptions) => {
     if (!activeEnv?.apiKey) return;
@@ -215,11 +293,13 @@ export function useDashboardData() {
       fetchTools(options),
       fetchToolkits(options),
       fetchConnections(options),
+      fetchKnowledgeBases(options),
+      fetchModels(options),
     ]);
     
     setInitializing(false);
     setInitialized(true);
-  }, [activeEnv, fetchAgents, fetchTools, fetchToolkits, fetchConnections, setInitializing, setInitialized]);
+  }, [activeEnv, fetchAgents, fetchTools, fetchToolkits, fetchConnections, fetchKnowledgeBases, fetchModels, setInitializing, setInitialized]);
 
   // Refresh all data (force fetch)
   const refreshAllData = useCallback(() => {
@@ -235,6 +315,8 @@ export function useDashboardData() {
     tools,
     toolkits,
     connections,
+    knowledgeBases,
+    models,
     stats,
     
     // Loading states
@@ -244,18 +326,24 @@ export function useDashboardData() {
     isToolsLoading: toolsCache.isFetching,
     isToolkitsLoading: toolkitsCache.isFetching,
     isConnectionsLoading: connectionsCache.isFetching,
+    isKnowledgeBasesLoading: knowledgeBasesCache.isFetching,
+    isModelsLoading: modelsCache.isFetching,
     
     // Errors
     agentsError: agentsCache.error,
     toolsError: toolsCache.error,
     toolkitsError: toolkitsCache.error,
     connectionsError: connectionsCache.error,
+    knowledgeBasesError: knowledgeBasesCache.error,
+    modelsError: modelsCache.error,
     
     // Actions
     fetchAgents,
     fetchTools,
     fetchToolkits,
     fetchConnections,
+    fetchKnowledgeBases,
+    fetchModels,
     fetchAllData,
     refreshAllData,
     invalidateAllCaches,
@@ -327,6 +415,38 @@ export function useCachedConnections() {
   };
 }
 
+export function useCachedKnowledgeBases() {
+  const { 
+    knowledgeBases, 
+    isKnowledgeBasesLoading, 
+    knowledgeBasesError, 
+    fetchKnowledgeBases 
+  } = useDashboardData();
+  
+  return {
+    data: knowledgeBases,
+    isLoading: isKnowledgeBasesLoading,
+    error: knowledgeBasesError ? new Error(knowledgeBasesError) : null,
+    refetch: () => fetchKnowledgeBases({ force: true }),
+  };
+}
+
+export function useCachedModels() {
+  const { 
+    models, 
+    isModelsLoading, 
+    modelsError, 
+    fetchModels 
+  } = useDashboardData();
+  
+  return {
+    data: models,
+    isLoading: isModelsLoading,
+    error: modelsError ? new Error(modelsError) : null,
+    refetch: () => fetchModels({ force: true }),
+  };
+}
+
 // Export direct cache invalidation functions for use outside of hooks
 export function invalidateAgentsCache() {
   useDashboardStore.getState().setAgentsCacheState({ 
@@ -360,9 +480,27 @@ export function invalidateConnectionsCache() {
   });
 }
 
+export function invalidateKnowledgeBasesCache() {
+  useDashboardStore.getState().setKnowledgeBasesCacheState({ 
+    lastFetched: null,
+    isFetching: false,
+    error: null 
+  });
+}
+
+export function invalidateModelsCache() {
+  useDashboardStore.getState().setModelsCacheState({ 
+    lastFetched: null,
+    isFetching: false,
+    error: null 
+  });
+}
+
 export function invalidateAllCaches() {
   invalidateAgentsCache();
   invalidateToolsCache();
   invalidateToolkitsCache();
   invalidateConnectionsCache();
+  invalidateKnowledgeBasesCache();
+  invalidateModelsCache();
 }

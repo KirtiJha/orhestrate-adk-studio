@@ -404,6 +404,8 @@ export interface DashboardStats {
   totalTools: number;
   totalToolkits: number;
   totalConnections: number;
+  totalKnowledgeBases: number;
+  totalModels: number;
   activeInstance?: string;
   activeEnvironment?: string;
 }
