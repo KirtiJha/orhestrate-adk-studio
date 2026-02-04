@@ -5,13 +5,14 @@
  * Wraps the dashboard layout to ensure data is fetched once on load
  * 
  * Key behaviors:
+ * - Waits for environment store hydration before fetching
  * - Automatically fetches data when environment is connected
  * - Invalidates cache and re-fetches when switching environments
  * - Local environments don't require API keys
  * - Does not block rendering - pages show their own loading states
  */
 
-import { useEffect, useRef, ReactNode, useMemo } from "react";
+import { useEffect, useRef, ReactNode, useMemo, useState } from "react";
 import { useDashboardData } from "@/lib/hooks/use-dashboard-data";
 import { useEnvironmentStore } from "@/lib/store/environment-store";
 import { useDashboardStore } from "@/lib/store/dashboard-store";
@@ -21,6 +22,9 @@ interface DataProviderProps {
 }
 
 export function DataProvider({ children }: DataProviderProps) {
+  // Track hydration state - wait for persisted state to load
+  const [isHydrated, setIsHydrated] = useState(false);
+  
   // Use reactive selectors for environment state
   const environments = useEnvironmentStore((state) => state.environments);
   const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
@@ -46,9 +50,35 @@ export function DataProvider({ children }: DataProviderProps) {
   // Check if we have valid auth for this environment
   const hasAuth = isLocalEnv || !!activeEnv?.apiKey;
 
+  // Wait for Zustand store hydration to complete
+  useEffect(() => {
+    // Zustand persist middleware sets this after hydration
+    const unsubscribe = useEnvironmentStore.persist.onFinishHydration(() => {
+      console.log('[DataProvider] Environment store hydration complete');
+      setIsHydrated(true);
+    });
+    
+    // Check if already hydrated (in case hydration finished before effect ran)
+    if (useEnvironmentStore.persist.hasHydrated()) {
+      setIsHydrated(true);
+    }
+    
+    return unsubscribe;
+  }, []);
+
   // Handle environment switching - invalidate cache when switching to different env
   useEffect(() => {
+    // Don't process until hydration is complete
+    if (!isHydrated) return;
+    
     const currentEnvName = activeEnv?.name || null;
+    
+    // Initialize lastEnvNameRef on first hydrated render
+    if (lastEnvNameRef.current === null) {
+      console.log(`[DataProvider] Initial environment after hydration: "${currentEnvName}"`);
+      lastEnvNameRef.current = currentEnvName;
+      return; // Don't invalidate on initial load
+    }
     
     // Environment changed - invalidate cache and reset fetch state
     if (currentEnvName !== lastEnvNameRef.current) {
@@ -61,10 +91,13 @@ export function DataProvider({ children }: DataProviderProps) {
         fetchingRef.current = false;
       }
     }
-  }, [activeEnv?.name, invalidateAllCaches]);
+  }, [activeEnv?.name, invalidateAllCaches, isHydrated]);
 
   // Fetch data when connected environment is available
   useEffect(() => {
+    // Don't fetch until hydration is complete
+    if (!isHydrated) return;
+    
     const canFetch = activeEnv?.isConnected && hasAuth;
     
     if (canFetch && !isInitialized && !isInitializing && !fetchingRef.current) {
@@ -75,7 +108,7 @@ export function DataProvider({ children }: DataProviderProps) {
         console.log(`[DataProvider] Data fetch completed for environment: ${activeEnv?.name}`);
       });
     }
-  }, [activeEnv, hasAuth, isInitialized, isInitializing, fetchAllData]);
+  }, [activeEnv, hasAuth, isInitialized, isInitializing, fetchAllData, isHydrated]);
 
   // Don't block rendering - let individual pages show their own skeletons
   return <>{children}</>;

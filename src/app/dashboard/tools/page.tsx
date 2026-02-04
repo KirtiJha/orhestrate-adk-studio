@@ -87,7 +87,7 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
-import { useEnvironmentStore } from "@/lib/store";
+import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { useCachedTools, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
 import { CLICommandsCard, toolCommands, CLI_DOCS_URLS } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
@@ -161,7 +161,9 @@ interface ToolDetailSheetProps {
   onOpenChange: (open: boolean) => void;
   onDelete: (tool: ExtendedTool) => void;
   onExport: (tool: ExtendedTool) => void;
+  onExportCLI?: (tool: ExtendedTool) => void;
   isExporting: boolean;
+  isLocalEnv?: boolean;
 }
 
 function ToolDetailSheet({
@@ -170,7 +172,9 @@ function ToolDetailSheet({
   onOpenChange,
   onDelete,
   onExport,
+  onExportCLI,
   isExporting,
+  isLocalEnv = false,
 }: ToolDetailSheetProps) {
   const [inputSchemaExpanded, setInputSchemaExpanded] = useState(false);
   const [outputSchemaExpanded, setOutputSchemaExpanded] = useState(false);
@@ -555,18 +559,29 @@ function ToolDetailSheet({
 
         {/* Action Footer */}
         <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
-          <Button 
-            variant="outline"
-            onClick={() => onExport(tool)}
-            disabled={isExporting}
-          >
-            {isExporting ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-2 h-4 w-4" />
-            )}
-            Export
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" disabled={isExporting}>
+                {isExporting ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="mr-2 h-4 w-4" />
+                )}
+                Export
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onClick={() => onExport(tool)}>
+                <Download className="mr-2 h-4 w-4" />
+                Export YAML (Browser)
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => onExportCLI?.(tool)}>
+                <FileCode className="mr-2 h-4 w-4" />
+                Export with Python Code (CLI)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button 
             variant="destructive" 
             className="ml-auto"
@@ -601,6 +616,9 @@ export default function ToolsPage() {
   const [toolToDelete, setToolToDelete] = useState<ExtendedTool | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+
+  // Check if connected to local environment
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
 
   // Sort state for table columns
   type ToolSortColumn = "name" | "type" | "toolkit" | "status" | "updated";
@@ -779,6 +797,105 @@ export default function ToolsPage() {
     }
   }, [activeEnv]);
 
+  // Get repository store for adding exported folders
+  const { addRepository } = useRepositoryStore();
+
+  // Handle CLI-based export (exports with Python code)
+  const handleExportCLI = useCallback(async (tool: ExtendedTool) => {
+    if (!activeEnv) return;
+
+    setIsExporting(true);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-orchestrate-endpoint': activeEnv.url,
+        'x-orchestrate-deployment': activeEnv.type || 'local',
+      };
+      
+      if (activeEnv.apiKey) {
+        headers['x-orchestrate-apikey'] = activeEnv.apiKey;
+      }
+
+      const response = await fetch(`/api/orchestrate/tools/${tool.id}/export-cli`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          toolName: tool.name,
+        }),
+      });
+
+      const result = await response.json();
+      
+      if (!result.success) {
+        throw new Error(result.error || "Failed to export tool via CLI");
+      }
+
+      // If ZIP was extracted, automatically add it as a repository
+      if (result.data.extractedFolder) {
+        try {
+          // Scan the extracted folder to add as repository
+          const scanResponse = await fetch('/api/repositories/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folderPath: result.data.extractedFolder }),
+          });
+          const scanResult = await scanResponse.json();
+          
+          if (scanResult.success) {
+            addRepository({
+              id: crypto.randomUUID(),
+              name: scanResult.data.name,
+              path: scanResult.data.path,
+              type: 'local',
+              branch: 'main',
+              lastScanned: new Date().toISOString(),
+              components: scanResult.data.components,
+            });
+            toast.success(
+              `Tool "${tool.displayName || tool.name}" exported & added to Repositories!`,
+              {
+                description: `Found ${scanResult.data.components.length} components in ${scanResult.data.name}`,
+                duration: 5000,
+              }
+            );
+          } else {
+            // Export succeeded but scan failed - still show success
+            toast.success(
+              `Tool "${tool.displayName || tool.name}" exported successfully`,
+              {
+                description: `Extracted to: ${result.data.extractedFolder}. Add folder manually in Repositories.`,
+                duration: 5000,
+              }
+            );
+          }
+        } catch (err) {
+          // Export succeeded but adding to repo failed
+          console.error('Failed to add to repositories:', err);
+          toast.success(
+            `Tool "${tool.displayName || tool.name}" exported successfully`,
+            {
+              description: `Extracted to: ${result.data.extractedFolder}`,
+              duration: 5000,
+            }
+          );
+        }
+      } else {
+        toast.success(
+          `Tool "${tool.displayName || tool.name}" exported successfully`,
+          {
+            description: `Saved to: ${result.data.exportPath}`,
+            duration: 5000,
+          }
+        );
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to export tool via CLI");
+      console.error("CLI Export error:", error);
+    } finally {
+      setIsExporting(false);
+    }
+  }, [activeEnv, addRepository]);
+
   // Detect tool type from binding object or explicit fields
   const getToolType = (tool: ExtendedTool): string => {
     // Check explicit kind or type fields first
@@ -844,7 +961,7 @@ export default function ToolsPage() {
   };
 
   // Check if connected - local environments don't need API key
-  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  // (isLocalEnv is already defined above)
   const hasAuth = isLocalEnv || activeEnv?.apiKey;
 
   if (!activeEnv || !hasAuth) {
@@ -1149,6 +1266,7 @@ export default function ToolsPage() {
         onOpenChange={setDetailsOpen}
         onDelete={handleDeleteClick}
         onExport={handleExport}
+        onExportCLI={handleExportCLI}
         isExporting={isExporting}
       />
 

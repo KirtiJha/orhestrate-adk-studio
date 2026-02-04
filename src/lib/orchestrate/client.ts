@@ -1093,6 +1093,132 @@ export class OrchestrateClient {
       API_VERSION_V1,
     );
   }
+
+  // ===========================================================================
+  // Chat/Runs API
+  // ===========================================================================
+
+  /**
+   * Create a new run to chat with an agent
+   * POST /v1/orchestrate/runs
+   */
+  async createRun(
+    agentId: string, 
+    message: string, 
+    threadId?: string
+  ): Promise<{ run_id: string; thread_id: string }> {
+    const payload: {
+      message: { role: string; content: string };
+      agent_id: string;
+      thread_id?: string;
+    } = {
+      message: {
+        role: "user",
+        content: message
+      },
+      agent_id: agentId,
+    };
+
+    if (threadId) {
+      payload.thread_id = threadId;
+    }
+
+    return this.request<{ run_id: string; thread_id: string }>(
+      "POST",
+      "/orchestrate/runs",
+      payload,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Get run status and events
+   * GET /v1/orchestrate/runs/{run_id}/events
+   */
+  async getRunEvents(runId: string): Promise<{
+    run_id: string;
+    status: string;
+    events: Array<{
+      type: string;
+      data?: unknown;
+    }>;
+  }> {
+    return this.request<{
+      run_id: string;
+      status: string;
+      events: Array<{ type: string; data?: unknown }>;
+    }>(
+      "GET",
+      `/orchestrate/runs/${runId}/events`,
+      undefined,
+      API_VERSION_V1,
+    );
+  }
+
+  /**
+   * Wait for a run to complete
+   * Polls the run events endpoint until the run is complete or times out
+   */
+  async waitForRunCompletion(
+    runId: string,
+    maxRetries: number = 60,
+    delayMs: number = 1000
+  ): Promise<{ status: string; events: Array<{ type: string; data?: unknown }> }> {
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        const response = await this.getRunEvents(runId);
+        
+        // Check if the run is complete
+        if (response.status === 'completed' || response.status === 'failed' || response.status === 'cancelled') {
+          return {
+            status: response.status,
+            events: response.events,
+          };
+        }
+
+        // Wait before next poll
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      } catch (error) {
+        // On error, wait and retry
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+      }
+    }
+
+    // Timeout - return current state
+    return {
+      status: 'timeout',
+      events: [],
+    };
+  }
+
+  /**
+   * Get messages from a thread
+   * GET /v1/threads/{thread_id}/messages
+   */
+  async getThreadMessages(threadId: string): Promise<Array<{
+    role: 'user' | 'assistant';
+    content: string;
+  }>> {
+    const response = await this.request<{
+      messages: Array<{
+        role: 'user' | 'assistant';
+        content: string | Array<{ type: string; text?: { value: string } }>;
+      }>;
+    }>(
+      "GET",
+      `/threads/${threadId}/messages`,
+      undefined,
+      API_VERSION_V1,
+    );
+
+    // Normalize message content (can be string or array of content parts)
+    return (response.messages || []).map(msg => ({
+      role: msg.role,
+      content: typeof msg.content === 'string' 
+        ? msg.content 
+        : msg.content.map(c => c.text?.value || '').join(''),
+    }));
+  }
 }
 
 /**

@@ -395,145 +395,105 @@ function scanConnections(dir: string, baseDir: string): RepositoryComponent[] {
 
 /**
  * Scan for agent YAML files
+ * Supports:
+ * - YAML files directly in agents/ folder
+ * - YAML files in agents/native/ or agents/external/ subdirectories (CLI export format)
+ * - Subdirectories containing agent.yaml
  */
 function scanAgents(dir: string, baseDir: string): RepositoryComponent[] {
   const agents: RepositoryComponent[] = [];
   
   if (!fs.existsSync(dir)) return agents;
   
-  const files = fs.readdirSync(dir);
-  
-  for (const file of files) {
-    const filePath = path.join(dir, file);
-    const stat = fs.statSync(filePath);
+  // Helper to process an agent YAML file
+  const processAgentFile = (filePath: string, file: string) => {
+    const config = parseYamlFile(filePath);
     
-    // Handle direct YAML files in agents folder
-    if (stat.isFile() && (file.endsWith('.yaml') || file.endsWith('.yml'))) {
-      const config = parseYamlFile(filePath);
+    // Check if this is an agent file - has kind: native/external OR has spec_version (ADK format)
+    if (config && (config.kind === 'native' || config.kind === 'external' || config.spec_version)) {
+      // Extract tool and toolkit names
+      const agentTools = Array.isArray(config.tools) ? config.tools as string[] : [];
+      const agentToolkits = Array.isArray(config.toolkits) ? config.toolkits as string[] : [];
+      const agentCollaborators = Array.isArray(config.collaborators) ? config.collaborators as string[] : [];
       
-      if (config && (config.kind === 'native' || config.spec_version)) {
-        // Extract tool and toolkit names
-        const agentTools = Array.isArray(config.tools) ? config.tools as string[] : [];
-        const agentToolkits = Array.isArray(config.toolkits) ? config.toolkits as string[] : [];
-        const agentCollaborators = Array.isArray(config.collaborators) ? config.collaborators as string[] : [];
-        
-        // Build dependencies array
-        const dependencies: import('@/types/orchestrate').ComponentDependency[] = [];
-        
-        agentTools.forEach(tool => {
-          dependencies.push({
-            name: tool,
-            type: 'tool',
-            required: true,
-            existsInRepo: false, // Will be updated after full scan
-          });
+      // Build dependencies array
+      const dependencies: import('@/types/orchestrate').ComponentDependency[] = [];
+      
+      agentTools.forEach(tool => {
+        dependencies.push({
+          name: tool,
+          type: 'tool',
+          required: true,
+          existsInRepo: false,
         });
-        
-        agentToolkits.forEach(toolkit => {
-          dependencies.push({
-            name: toolkit,
-            type: 'toolkit',
-            required: true,
-            existsInRepo: false,
-          });
+      });
+      
+      agentToolkits.forEach(toolkit => {
+        dependencies.push({
+          name: toolkit,
+          type: 'toolkit',
+          required: true,
+          existsInRepo: false,
         });
-        
-        agentCollaborators.forEach(collab => {
-          dependencies.push({
-            name: collab,
-            type: 'agent',
-            required: false, // Collaborators are optional
-            existsInRepo: false,
-          });
-        });
-        
-        agents.push({
-          id: generateComponentId('agent', config.name || file.replace(/\.ya?ml$/, '')),
-          name: config.name || file.replace(/\.ya?ml$/, ''),
+      });
+      
+      agentCollaborators.forEach(collab => {
+        dependencies.push({
+          name: collab,
           type: 'agent',
-          path: path.relative(baseDir, filePath),
-          configFile: file,
-          status: 'available',
-          agentStyle: config.style as string || 'default',
-          llm: config.llm as string,
-          toolsCount: agentTools.length,
-          agentTools,
-          agentToolkits,
-          agentCollaborators,
-          description: config.description as string | undefined,
-          config: config as Record<string, unknown>,
-          dependencies,
+          required: false,
+          existsInRepo: false,
         });
-      }
-    }
-    
-    // Handle subdirectories with agent.yaml inside
-    if (stat.isDirectory()) {
-      const agentYaml = path.join(filePath, 'agent.yaml');
-      const agentYml = path.join(filePath, 'agent.yml');
-      const configPath = fs.existsSync(agentYaml) ? agentYaml : 
-                         fs.existsSync(agentYml) ? agentYml : null;
+      });
       
-      if (configPath) {
-        const config = parseYamlFile(configPath);
-        if (config) {
-          // Extract tool and toolkit names
-          const agentTools = Array.isArray(config.tools) ? config.tools as string[] : [];
-          const agentToolkits = Array.isArray(config.toolkits) ? config.toolkits as string[] : [];
-          const agentCollaborators = Array.isArray(config.collaborators) ? config.collaborators as string[] : [];
-          
-          // Build dependencies array
-          const dependencies: import('@/types/orchestrate').ComponentDependency[] = [];
-          
-          agentTools.forEach(tool => {
-            dependencies.push({
-              name: tool,
-              type: 'tool',
-              required: true,
-              existsInRepo: false,
-            });
-          });
-          
-          agentToolkits.forEach(toolkit => {
-            dependencies.push({
-              name: toolkit,
-              type: 'toolkit',
-              required: true,
-              existsInRepo: false,
-            });
-          });
-          
-          agentCollaborators.forEach(collab => {
-            dependencies.push({
-              name: collab,
-              type: 'agent',
-              required: false,
-              existsInRepo: false,
-            });
-          });
-          
-          agents.push({
-            id: generateComponentId('agent', config.name || file),
-            name: config.name || file,
-            type: 'agent',
-            path: path.relative(baseDir, configPath),
-            configFile: 'agent.yaml',
-            status: 'available',
-            agentStyle: config.style as string || 'default',
-            llm: config.llm as string,
-            toolsCount: agentTools.length,
-            agentTools,
-            agentToolkits,
-            agentCollaborators,
-            description: config.description as string | undefined,
-            config: config as Record<string, unknown>,
-            dependencies,
-          });
+      agents.push({
+        id: generateComponentId('agent', config.name || file.replace(/\.ya?ml$/, '')),
+        name: config.name || file.replace(/\.ya?ml$/, ''),
+        type: 'agent',
+        path: path.relative(baseDir, filePath),
+        configFile: file,
+        status: 'available',
+        agentStyle: config.style as string || 'default',
+        llm: config.llm as string,
+        toolsCount: agentTools.length,
+        agentTools,
+        agentToolkits,
+        agentCollaborators,
+        description: config.description as string | undefined,
+        config: config as Record<string, unknown>,
+        dependencies,
+      });
+    }
+  };
+  
+  // Recursively scan for agent YAML files
+  const scanDirectory = (currentDir: string) => {
+    const entries = fs.readdirSync(currentDir);
+    
+    for (const entry of entries) {
+      const entryPath = path.join(currentDir, entry);
+      const stat = fs.statSync(entryPath);
+      
+      if (stat.isFile() && (entry.endsWith('.yaml') || entry.endsWith('.yml'))) {
+        processAgentFile(entryPath, entry);
+      } else if (stat.isDirectory() && !entry.startsWith('.') && !entry.startsWith('__')) {
+        // Check for agent.yaml/agent.yml in subdirectory first
+        const agentYaml = path.join(entryPath, 'agent.yaml');
+        const agentYml = path.join(entryPath, 'agent.yml');
+        
+        if (fs.existsSync(agentYaml)) {
+          processAgentFile(agentYaml, 'agent.yaml');
+        } else if (fs.existsSync(agentYml)) {
+          processAgentFile(agentYml, 'agent.yml');
+        } else {
+          // Recurse into subdirectory (handles agents/native/ structure from CLI export)
+          scanDirectory(entryPath);
         }
       }
     }
-  }
+  };
   
+  scanDirectory(dir);
   return agents;
 }
 

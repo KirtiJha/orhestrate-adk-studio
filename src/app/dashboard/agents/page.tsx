@@ -115,7 +115,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { useEnvironmentStore } from "@/lib/store";
+import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { useCachedAgents, useCachedTools, invalidateAgentsCache } from "@/lib/hooks/use-dashboard-data";
 import { useActivityLogger } from "@/hooks/use-activity-logger";
 import { YamlEditor, CLICommandsCard, agentCommands, CLI_DOCS_URLS } from "@/components/dashboard";
@@ -420,9 +420,11 @@ interface AgentDetailSheetProps {
   onDeploy: (agent: ExtendedAgent) => void;
   onUndeploy: (agent: ExtendedAgent) => void;
   onExport: (agent: ExtendedAgent) => void;
+  onExportCLI: (agent: ExtendedAgent, withDependencies: boolean) => void;
   onViewYaml: (agent: ExtendedAgent) => void;
   isDeploying: boolean;
   isExporting: boolean;
+  isLocalEnv: boolean;
 }
 
 function AgentDetailSheet({
@@ -437,9 +439,11 @@ function AgentDetailSheet({
   onDeploy,
   onUndeploy,
   onExport,
+  onExportCLI,
   onViewYaml,
   isDeploying,
   isExporting,
+  isLocalEnv,
 }: AgentDetailSheetProps) {
   const [instructionsExpanded, setInstructionsExpanded] = useState(false);
 
@@ -972,18 +976,38 @@ function AgentDetailSheet({
             <FileCode className="mr-2 h-4 w-4" />
             YAML
           </Button>
-          <Button 
-            variant="outline"
-            onClick={() => onExport(agent)}
-            disabled={isExporting}
-          >
-            {isExporting ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-2 h-4 w-4" />
-            )}
-            Export
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button 
+                variant="outline"
+                disabled={isExporting}
+              >
+                {isExporting ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="mr-2 h-4 w-4" />
+                )}
+                Export
+                <ChevronDown className="ml-2 h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => onExport(agent)}>
+                <FileCode className="mr-2 h-4 w-4" />
+                Export YAML (Browser)
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => onExportCLI(agent, false)}>
+                <FileText className="mr-2 h-4 w-4" />
+                Export YAML (CLI)
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onExportCLI(agent, true)}>
+                <Layers className="mr-2 h-4 w-4" />
+                Export with Dependencies (ZIP)
+                <Badge variant="secondary" className="ml-2 text-xs">CLI</Badge>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {(!agent.kind || agent.kind === 'native') && (
             <>
               {agent.status === 'live' ? (
@@ -1057,6 +1081,9 @@ export default function AgentsPage() {
   const [isDeploying, setIsDeploying] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
+  // Check if connected to local environment
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+
   // Sort state for table columns
   type AgentSortColumn = "name" | "llm" | "tools" | "status" | "updated";
   const [sortConfig, setSortConfig] = useState<SortConfig<AgentSortColumn>>({
@@ -1127,7 +1154,7 @@ export default function AgentsPage() {
   const [isLoadingKBs, setIsLoadingKBs] = useState(false);
 
   // Check if connected - local environments don't need API key
-  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  // (isLocalEnv is already defined above)
   const hasAuth = isLocalEnv || activeEnv?.apiKey;
 
   // Fetch knowledge bases for lookup
@@ -1468,6 +1495,123 @@ export default function AgentsPage() {
       setIsExporting(false);
     }
   }, [activeEnv, logExport]);
+
+  // Get repository store for adding exported folders
+  const { addRepository } = useRepositoryStore();
+
+  // Handle CLI-based export (exports with dependencies)
+  const handleExportCLI = useCallback(async (agent: ExtendedAgent, withDependencies: boolean) => {
+    if (!activeEnv) return;
+
+    setIsExporting(true);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-orchestrate-endpoint': activeEnv.url,
+        'x-orchestrate-deployment': activeEnv.type || 'local',
+      };
+      if (activeEnv.apiKey) {
+        headers['x-orchestrate-apikey'] = activeEnv.apiKey;
+      }
+
+      const response = await fetch(`/api/orchestrate/agents/${agent.id}/export-cli`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          agentName: agent.name,
+          agentKind: agent.kind || 'native',
+          agentOnly: !withDependencies,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || "Failed to export agent via CLI");
+      }
+
+      const exportType = withDependencies ? 'ZIP with dependencies' : 'YAML';
+      
+      // If ZIP was extracted, automatically add it as a repository
+      if (result.data.extractedFolder) {
+        try {
+          // Scan the extracted folder to add as repository
+          const scanResponse = await fetch('/api/repositories/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folderPath: result.data.extractedFolder }),
+          });
+          const scanResult = await scanResponse.json();
+          
+          if (scanResult.success) {
+            addRepository({
+              id: crypto.randomUUID(),
+              name: scanResult.data.name,
+              path: scanResult.data.path,
+              type: 'local',
+              branch: 'main',
+              lastScanned: new Date().toISOString(),
+              components: scanResult.data.components,
+            });
+            toast.success(
+              `Agent "${agent.displayName || agent.name}" exported & added to Repositories!`,
+              {
+                description: `Found ${scanResult.data.components.length} components in ${scanResult.data.name}`,
+                duration: 5000,
+              }
+            );
+          } else {
+            // Export succeeded but scan failed - still show success
+            toast.success(
+              `Agent "${agent.displayName || agent.name}" exported successfully!`,
+              {
+                description: `Extracted to: ${result.data.extractedFolder}. Add folder manually in Repositories.`,
+                duration: 5000,
+              }
+            );
+          }
+        } catch (err) {
+          // Export succeeded but adding to repo failed
+          console.error('Failed to add to repositories:', err);
+          toast.success(
+            `Agent "${agent.displayName || agent.name}" exported successfully!`,
+            {
+              description: `Extracted to: ${result.data.extractedFolder}`,
+              duration: 5000,
+            }
+          );
+        }
+      } else {
+        toast.success(
+          `Agent "${agent.displayName || agent.name}" exported successfully!`,
+          {
+            description: `Saved to: ${result.data.exportPath}`,
+            duration: 5000,
+          }
+        );
+      }
+      
+      logExport(
+        agent.displayName || agent.name,
+        true,
+        `Exported as ${exportType} to ${result.data.exportPath}`,
+        undefined,
+        { componentId: agent.id, environment: activeEnv.name, details: { exportType } }
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to export agent via CLI");
+      logExport(
+        agent.displayName || agent.name,
+        false,
+        undefined,
+        error instanceof Error ? error.message : "Failed to export agent via CLI",
+        { componentId: agent.id, environment: activeEnv.name }
+      );
+      console.error("CLI Export error:", error);
+    } finally {
+      setIsExporting(false);
+    }
+  }, [activeEnv, logExport, addRepository]);
 
   // Handle viewing agent YAML
   const handleViewYaml = useCallback(async (agent: ExtendedAgent) => {
@@ -2107,9 +2251,11 @@ export default function AgentsPage() {
         onDeploy={handleDeploy}
         onUndeploy={handleUndeploy}
         onExport={handleExport}
+        onExportCLI={handleExportCLI}
         onViewYaml={handleViewYaml}
         isDeploying={isDeploying}
         isExporting={isExporting}
+        isLocalEnv={isLocalEnv || false}
       />
 
       {/* Import Agent Dialog */}
