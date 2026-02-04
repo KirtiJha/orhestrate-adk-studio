@@ -88,7 +88,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
-import { useCachedTools, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
+import { useCachedTools, useCachedToolkits, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
 import { CLICommandsCard, toolCommands, CLI_DOCS_URLS } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton } from "@/lib/performance/skeletons";
@@ -226,24 +226,15 @@ function ToolDetailSheet({
     }
   };
 
-  const getStatusBadge = (status?: string) => {
-    switch (status) {
-      case "live":
-        return (
-          <Badge variant="default" className="font-normal">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5" />
-            Live
-          </Badge>
-        );
-      case "draft":
-      default:
-        return (
-          <Badge variant="secondary" className="font-normal">
-            <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
-            Draft
-          </Badge>
-        );
-    }
+  const getStatusBadge = () => {
+    // Tools don't have a deployment status like agents
+    // They're simply available once created
+    return (
+      <Badge className="bg-green-500/10 text-green-500 border-green-500/20 font-normal">
+        <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5" />
+        Available
+      </Badge>
+    );
   };
 
   // Get input schema from various possible field names
@@ -354,7 +345,7 @@ function ToolDetailSheet({
                   <Settings2 className="h-3.5 w-3.5" />
                   <span className="text-xs font-medium">Status</span>
                 </div>
-                {getStatusBadge(tool.status)}
+                {getStatusBadge()}
               </div>
               <div className="p-3 rounded-lg bg-muted/50">
                 <div className="flex items-center gap-2 text-muted-foreground mb-1">
@@ -647,6 +638,25 @@ export default function ToolsPage() {
     refetch,
   } = useCachedTools();
 
+  // Use cached toolkits to resolve toolkit names from IDs
+  const { data: toolkits } = useCachedToolkits();
+
+  // Create a lookup map for toolkit ID to name
+  const toolkitNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    (toolkits || []).forEach((toolkit: { id: string; name?: string; display_name?: string; displayName?: string }) => {
+      const name = toolkit.display_name || toolkit.displayName || toolkit.name || toolkit.id;
+      map.set(toolkit.id, name);
+    });
+    return map;
+  }, [toolkits]);
+
+  // Helper to get toolkit name from ID
+  const getToolkitName = useCallback((toolkitId: string | null | undefined): string | null => {
+    if (!toolkitId) return null;
+    return toolkitNameMap.get(toolkitId) || toolkitId;
+  }, [toolkitNameMap]);
+
   // Filter and sort tools based on search and type
   const filteredTools = useMemo(() => {
     let result = ((tools || []) as ExtendedTool[]).filter((tool) => {
@@ -659,10 +669,9 @@ export default function ToolsPage() {
       const effectiveType = tool.kind || tool.type;
       const matchesType = typeFilter === "all" || effectiveType === typeFilter;
 
-      const effectiveStatus = tool.status || 'draft';
-      const matchesStatus = statusFilter === "all" || effectiveStatus === statusFilter;
-
-      return matchesSearch && matchesType && matchesStatus;
+      // Note: Status filter kept for UI compatibility but tools don't have deployment status
+      // All tools are effectively "available" once created
+      return matchesSearch && matchesType;
     });
 
     // Apply sorting if a column is selected
@@ -681,12 +690,13 @@ export default function ToolsPage() {
             bValue = (b.kind || b.type || "").toLowerCase();
             break;
           case "toolkit":
-            aValue = (a.toolkit_id || "").toLowerCase();
-            bValue = (b.toolkit_id || "").toLowerCase();
+            aValue = (getToolkitName(a.toolkit_id) || "").toLowerCase();
+            bValue = (getToolkitName(b.toolkit_id) || "").toLowerCase();
             break;
           case "status":
-            aValue = (a.status || "draft").toLowerCase();
-            bValue = (b.status || "draft").toLowerCase();
+            // All tools are "available" so sorting by status has no effect
+            aValue = "available";
+            bValue = "available";
             break;
           case "updated":
             aValue = a.updated_at ? new Date(a.updated_at).getTime() : 0;
@@ -710,7 +720,7 @@ export default function ToolsPage() {
     }
 
     return result;
-  }, [tools, debouncedSearchQuery, typeFilter, statusFilter, sortConfig]);
+  }, [tools, debouncedSearchQuery, typeFilter, sortConfig, getToolkitName]);
 
   // Handler functions
   const handleViewDetails = useCallback((tool: ExtendedTool) => {
@@ -940,24 +950,15 @@ export default function ToolsPage() {
     }
   };
 
-  const getStatusBadge = (status?: string) => {
-    switch (status) {
-      case "live":
-        return (
-          <Badge variant="default" className="font-normal">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-400 mr-1.5" />
-            Live
-          </Badge>
-        );
-      case "draft":
-      default:
-        return (
-          <Badge variant="secondary" className="font-normal">
-            <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
-            Draft
-          </Badge>
-        );
-    }
+  const getStatusBadge = () => {
+    // Tools don't have a deployment status like agents
+    // They're simply available once created
+    return (
+      <Badge className="bg-green-500/10 text-green-500 border-green-500/20 font-normal">
+        <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5" />
+        Available
+      </Badge>
+    );
   };
 
   // Check if connected - local environments don't need API key
@@ -1184,18 +1185,18 @@ export default function ToolsPage() {
                         </TableCell>
                         <TableCell>{getTypeBadge(tool)}</TableCell>
                         <TableCell className="max-w-0">
-                          {(tool.toolkitName || tool.toolkit_id) ? (
+                          {tool.toolkit_id ? (
                             <div className="flex items-center gap-1 min-w-0">
                               <Package className="h-3 w-3 flex-shrink-0" />
-                              <span className="text-sm truncate" title={tool.toolkitName || tool.toolkit_id || ''}>
-                                {tool.toolkitName || tool.toolkit_id}
+                              <span className="text-sm truncate" title={getToolkitName(tool.toolkit_id) || ''}>
+                                {getToolkitName(tool.toolkit_id)}
                               </span>
                             </div>
                           ) : (
                             <span className="text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell>{getStatusBadge(tool.status)}</TableCell>
+                        <TableCell>{getStatusBadge()}</TableCell>
                         <TableCell>
                           <TooltipProvider>
                             <Tooltip>

@@ -1203,6 +1203,19 @@ export default function AgentsPage() {
     return map;
   }, [knowledgeBases]);
 
+  // Helper to derive status from environments array
+  const getAgentStatus = useCallback((agent: ExtendedAgent): string => {
+    const envs = agent.environments || [];
+    const envNames = envs.map(e => e.name?.toLowerCase()).filter(Boolean);
+    
+    if (envNames.includes('live') && envNames.includes('draft')) return 'both';
+    if (envNames.includes('live')) return 'live';
+    if (envNames.includes('draft')) return 'draft';
+    
+    // Fallback to legacy status field
+    return agent.status || 'not-deployed';
+  }, []);
+
   // Filter agents using debounced search query for better performance
   const filteredAgents = useMemo(() => {
     let result = ((agents || []) as ExtendedAgent[]).filter((agent) => {
@@ -1212,9 +1225,12 @@ export default function AgentsPage() {
         agent.displayName?.toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
         agent.description?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
 
-      const effectiveStatus = agent.status || 'draft';
+      const effectiveStatus = getAgentStatus(agent);
       const matchesStatus =
-        statusFilter === "all" || effectiveStatus === statusFilter;
+        statusFilter === "all" || 
+        effectiveStatus === statusFilter ||
+        (statusFilter === "live" && effectiveStatus === "both") ||
+        (statusFilter === "draft" && effectiveStatus === "both");
 
       const effectiveKind = agent.kind || 'native';
       const matchesKind =
@@ -1243,8 +1259,8 @@ export default function AgentsPage() {
             bValue = b.tools?.length || 0;
             break;
           case "status":
-            aValue = (a.status || "draft").toLowerCase();
-            bValue = (b.status || "draft").toLowerCase();
+            aValue = getAgentStatus(a);
+            bValue = getAgentStatus(b);
             break;
           case "updated":
             aValue = a.updated_at ? new Date(a.updated_at).getTime() : 0;
@@ -1268,7 +1284,7 @@ export default function AgentsPage() {
     }
 
     return result;
-  }, [agents, debouncedSearchQuery, statusFilter, kindFilter, sortConfig]);
+  }, [agents, debouncedSearchQuery, statusFilter, kindFilter, sortConfig, getAgentStatus]);
 
   // Handler functions
   const handleViewDetails = useCallback((agent: ExtendedAgent) => {
@@ -1765,8 +1781,49 @@ export default function AgentsPage() {
   };
 
   const getStatusBadge = (agent: ExtendedAgent) => {
-    const status = agent.status;
+    // Derive status from environments array - this is how the API returns deployment info
+    const envs = agent.environments || [];
+    const envNames = envs.map(e => e.name?.toLowerCase()).filter(Boolean);
     
+    const isLive = envNames.includes('live');
+    const isDraft = envNames.includes('draft');
+    
+    // If deployed to both environments
+    if (isLive && isDraft) {
+      return (
+        <div className="flex gap-1">
+          <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
+            <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5 animate-pulse" />
+            Live
+          </Badge>
+          <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600 border-yellow-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
+            Draft
+          </Badge>
+        </div>
+      );
+    }
+    
+    if (isLive) {
+      return (
+        <Badge className="bg-green-500/10 text-green-500 border-green-500/20">
+          <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-1.5 animate-pulse" />
+          Live
+        </Badge>
+      );
+    }
+    
+    if (isDraft) {
+      return (
+        <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600 border-yellow-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 mr-1.5" />
+          Draft
+        </Badge>
+      );
+    }
+    
+    // Fallback: check legacy status field
+    const status = agent.status;
     switch (status) {
       case "live":
         return (
@@ -1790,10 +1847,11 @@ export default function AgentsPage() {
           </Badge>
         );
       default:
+        // No environments and no status - show as not deployed
         return (
-          <Badge variant="secondary">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5" />
-            Draft
+          <Badge variant="outline" className="text-muted-foreground">
+            <span className="w-1.5 h-1.5 rounded-full bg-gray-400 mr-1.5" />
+            Not Deployed
           </Badge>
         );
     }
