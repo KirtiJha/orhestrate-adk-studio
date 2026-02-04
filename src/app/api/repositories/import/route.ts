@@ -25,6 +25,7 @@ const log = {
 interface ImportRequest {
   component: RepositoryComponent;
   repositoryPath: string;
+  conflictAction?: 'replace' | 'skip'; // What to do if component already exists
 }
 
 interface ImportResponse {
@@ -61,6 +62,93 @@ function readPythonFile(filePath: string): string | null {
   } catch (error) {
     log.error(`Failed to read Python file: ${filePath}`, error);
     return null;
+  }
+}
+
+/**
+ * Delete an existing component from Orchestrate
+ */
+async function deleteComponent(
+  client: OrchestrateClient,
+  component: RepositoryComponent
+): Promise<void> {
+  log.info(`Deleting existing ${component.type}: ${component.name}`);
+  
+  switch (component.type) {
+    case 'agent':
+      // Find the agent by name to get its ID
+      const agents = await client.listAgents({ names: [component.name] });
+      const agent = agents.find(a => a.name === component.name);
+      if (agent?.id) {
+        await client.deleteAgent(agent.id);
+      } else {
+        throw new Error(`Could not find agent "${component.name}" to delete`);
+      }
+      break;
+    case 'tool':
+      await client.deleteTool(component.name);
+      break;
+    case 'toolkit':
+      await client.deleteToolkit(component.name);
+      break;
+    case 'connection':
+      await client.deleteConnection(component.name);
+      break;
+    default:
+      throw new Error(`Unknown component type: ${component.type}`);
+  }
+}
+
+/**
+ * Update an existing agent via PATCH API
+ * Returns the agent ID if update successful, null if agent not found
+ */
+async function updateExistingAgent(
+  client: OrchestrateClient,
+  component: RepositoryComponent,
+  repositoryPath: string
+): Promise<ImportResponse | null> {
+  const configPath = path.join(repositoryPath, component.path);
+  const config = parseYamlFile(configPath);
+  
+  if (!config) {
+    return null;
+  }
+
+  try {
+    // Find existing agent by name to get its ID
+    const agents = await client.listAgents({ names: [component.name] });
+    const existingAgent = agents.find(a => a.name === component.name);
+    
+    if (!existingAgent?.id) {
+      return null; // Agent not found, fallback to delete+create
+    }
+
+    log.info(`Updating existing agent "${component.name}" (id: ${existingAgent.id}) via PATCH`);
+    
+    // Transform the config for PATCH update
+    const agentUpdate = {
+      description: config.description,
+      instructions: config.instructions,
+      llm: config.llm,
+      style: config.style,
+      tools: config.tools || [],
+      collaborators: config.collaborators || [],
+      grounding: config.grounding,
+    };
+
+    const result = await client.updateAgent(existingAgent.id, agentUpdate);
+
+    return {
+      success: true,
+      message: `Agent "${component.name}" updated successfully`,
+      componentName: component.name,
+      componentType: 'agent',
+      details: result,
+    };
+  } catch (error) {
+    log.error(`Failed to update agent ${component.name} via PATCH:`, error);
+    return null; // Return null to indicate fallback to delete+create
   }
 }
 
@@ -144,19 +232,49 @@ async function importConnection(
 /**
  * Import a tool to Orchestrate
  * Supports Python tools (most common in ADK)
+ * Note: Local environments may not support direct tool import via API
  */
 async function importTool(
   client: OrchestrateClient,
   component: RepositoryComponent,
-  repositoryPath: string
+  repositoryPath: string,
+  isLocalEnv: boolean = false
 ): Promise<ImportResponse> {
   const toolPath = path.join(repositoryPath, component.path);
+  // Strip #function_name suffix if present (e.g., "tool.py#my_function" -> "tool.py")
+  const cleanToolPath = toolPath.split('#')[0];
   const toolKind = component.toolKind || 'python';
 
   try {
     if (toolKind === 'python') {
-      // For Python tools, we need to read the file content and send it
-      const content = readPythonFile(toolPath);
+      // Local environments: Tools are local files, not uploaded via API
+      if (isLocalEnv) {
+        // For local ADK, we verify the tool file exists and is valid
+        const content = readPythonFile(cleanToolPath);
+        
+        if (!content) {
+          return {
+            success: false,
+            message: 'Failed to read Python tool file',
+            componentName: component.name,
+            componentType: 'tool',
+            error: 'Could not read the Python tool file',
+          };
+        }
+
+        // In local ADK, tools are just files - they don't need to be "imported"
+        // They are referenced directly by agents. Return success indicating the tool exists.
+        return {
+          success: true,
+          message: `Tool "${component.name}" verified (local tools are referenced directly by agents)`,
+          componentName: component.name,
+          componentType: 'tool',
+          details: { path: cleanToolPath, verified: true },
+        };
+      }
+      
+      // Cloud/remote environments: Upload tool via API
+      const content = readPythonFile(cleanToolPath);
       
       if (!content) {
         return {
@@ -169,7 +287,7 @@ async function importTool(
       }
 
       // Check for requirements.txt in the same directory
-      const toolDir = path.dirname(toolPath);
+      const toolDir = path.dirname(cleanToolPath);
       const requirementsPath = path.join(toolDir, 'requirements.txt');
       const requirements = fs.existsSync(requirementsPath) 
         ? fs.readFileSync(requirementsPath, 'utf-8') 
@@ -178,7 +296,7 @@ async function importTool(
       log.info(` Importing Python tool: ${component.name}`);
       const result = await client.createPythonTool({
         file_content: content,
-        file_name: path.basename(toolPath),
+        file_name: path.basename(cleanToolPath),
         requirements: requirements,
       });
 
@@ -363,12 +481,28 @@ export async function POST(request: NextRequest) {
     // Get Orchestrate credentials from headers
     const endpoint = request.headers.get('x-orchestrate-endpoint');
     const apiKey = request.headers.get('x-orchestrate-apikey');
+    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
 
-    if (!endpoint || !apiKey) {
+    // Local environments don't require API key
+    const isLocalEnv = deploymentType === 'local' || endpoint?.includes('localhost');
+
+    if (!endpoint) {
       return NextResponse.json(
         { 
           success: false, 
-          error: 'Missing Orchestrate credentials. Please configure an instance first.',
+          error: 'API endpoint required. Please configure an instance first.',
+          componentName: '',
+          componentType: '',
+        },
+        { status: 401 }
+      );
+    }
+
+    if (!isLocalEnv && !apiKey) {
+      return NextResponse.json(
+        { 
+          success: false, 
+          error: 'API key required for remote environments.',
           componentName: '',
           componentType: '',
         },
@@ -377,7 +511,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body: ImportRequest = await request.json();
-    const { component, repositoryPath } = body;
+    const { component, repositoryPath, conflictAction } = body;
 
     if (!component || !repositoryPath) {
       return NextResponse.json(
@@ -409,35 +543,116 @@ export async function POST(request: NextRequest) {
       id: 'import-session',
       name: 'Import Session',
       apiEndpoint: endpoint,
-      apiKey: apiKey,
-      deploymentType: 'cloud',
+      apiKey: apiKey || '',
+      deploymentType: isLocalEnv ? 'local' : (deploymentType || 'cloud'),
       createdAt: new Date().toISOString(),
     });
 
     // Import based on component type
     let result: ImportResponse;
     
-    switch (component.type) {
-      case 'connection':
-        result = await importConnection(client, component, repositoryPath);
-        break;
-      case 'tool':
-        result = await importTool(client, component, repositoryPath);
-        break;
-      case 'agent':
-        result = await importAgent(client, component, repositoryPath);
-        break;
-      case 'toolkit':
-        result = await importToolkit(client, component, repositoryPath);
-        break;
-      default:
-        result = {
-          success: false,
-          message: `Unknown component type: ${component.type}`,
-          componentName: component.name,
-          componentType: component.type,
-          error: `Component type "${component.type}" is not supported`,
-        };
+    try {
+      switch (component.type) {
+        case 'connection':
+          result = await importConnection(client, component, repositoryPath);
+          break;
+        case 'tool':
+          result = await importTool(client, component, repositoryPath, isLocalEnv);
+          break;
+        case 'agent':
+          result = await importAgent(client, component, repositoryPath);
+          break;
+        case 'toolkit':
+          result = await importToolkit(client, component, repositoryPath);
+          break;
+        default:
+          result = {
+            success: false,
+            message: `Unknown component type: ${component.type}`,
+            componentName: component.name,
+            componentType: component.type,
+            error: `Component type "${component.type}" is not supported`,
+          };
+      }
+    } catch (error) {
+      // Handle conflict errors (HTTP 409)
+      if (error instanceof OrchestrateApiError && error.statusCode === 409) {
+        if (conflictAction === 'replace') {
+          log.info(`Conflict detected for ${component.type} "${component.name}", replacing...`);
+          
+          // For agents, try PATCH update first (more efficient than delete+create)
+          if (component.type === 'agent') {
+            const updateResult = await updateExistingAgent(client, component, repositoryPath);
+            if (updateResult) {
+              result = updateResult;
+            } else {
+              // Fallback to delete+create if PATCH fails
+              log.info(`PATCH update failed, falling back to delete+create for agent "${component.name}"`);
+              try {
+                await deleteComponent(client, component);
+                result = await importAgent(client, component, repositoryPath);
+              } catch (deleteError) {
+                log.error(`Failed to delete existing agent "${component.name}"`, deleteError);
+                result = {
+                  success: false,
+                  message: `Failed to replace existing agent`,
+                  componentName: component.name,
+                  componentType: component.type,
+                  error: deleteError instanceof Error ? deleteError.message : 'Failed to delete existing component',
+                };
+              }
+            }
+          } else {
+            // For other types, use delete+create
+            try {
+              await deleteComponent(client, component);
+              log.info(`Deleted existing ${component.type} "${component.name}"`);
+              
+              // Retry the import
+              switch (component.type) {
+                case 'connection':
+                  result = await importConnection(client, component, repositoryPath);
+                  break;
+                case 'tool':
+                  result = await importTool(client, component, repositoryPath, isLocalEnv);
+                  break;
+                case 'toolkit':
+                  result = await importToolkit(client, component, repositoryPath);
+                  break;
+                default:
+                  throw error;
+              }
+            } catch (deleteError) {
+              log.error(`Failed to delete existing ${component.type} "${component.name}"`, deleteError);
+              result = {
+                success: false,
+                message: `Failed to replace existing ${component.type}`,
+                componentName: component.name,
+                componentType: component.type,
+                error: deleteError instanceof Error ? deleteError.message : 'Failed to delete existing component',
+              };
+            }
+          }
+        } else if (conflictAction === 'skip') {
+          result = {
+            success: true,
+            message: `Skipped - ${component.type} "${component.name}" already exists`,
+            componentName: component.name,
+            componentType: component.type,
+          };
+        } else {
+          // No conflict action specified, return the conflict error
+          result = {
+            success: false,
+            message: `${component.type} "${component.name}" already exists`,
+            componentName: component.name,
+            componentType: component.type,
+            error: 'Component already exists. Choose to replace or skip.',
+          };
+        }
+      } else {
+        throw error;
+      }
     }
 
     return NextResponse.json(result, { 

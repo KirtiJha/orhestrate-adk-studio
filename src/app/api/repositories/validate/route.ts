@@ -17,9 +17,11 @@ import type {
   RepositoryComponent, 
   ImportValidationResult, 
   ImportOrderItem, 
-  MissingDependency 
+  MissingDependency,
+  ConflictItem 
 } from '@/types/orchestrate';
 import { OrchestrateClient } from '@/lib/orchestrate/client';
+import { listComponentNamesCli } from '@/lib/orchestrate/cli';
 
 interface ValidateRequest {
   components: RepositoryComponent[];
@@ -39,12 +41,26 @@ export async function POST(request: NextRequest) {
     // Get Orchestrate credentials from headers
     const endpoint = request.headers.get('x-orchestrate-endpoint');
     const apiKey = request.headers.get('x-orchestrate-apikey');
+    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
 
-    if (!endpoint || !apiKey) {
+    // Local environments don't require API key
+    const isLocalEnv = deploymentType === 'local' || endpoint?.includes('localhost');
+
+    if (!endpoint) {
       return NextResponse.json(
         { 
           success: false, 
-          error: 'Missing Orchestrate credentials. Please configure an instance first.',
+          error: 'API endpoint required. Please configure an instance first.',
+        },
+        { status: 401 }
+      );
+    }
+
+    if (!isLocalEnv && !apiKey) {
+      return NextResponse.json(
+        { 
+          success: false, 
+          error: 'API key required for remote environments.',
         },
         { status: 401 }
       );
@@ -65,8 +81,8 @@ export async function POST(request: NextRequest) {
       id: 'validate-session',
       name: 'Validate Session',
       apiEndpoint: endpoint,
-      apiKey: apiKey,
-      deploymentType: 'cloud',
+      apiKey: apiKey || '',
+      deploymentType: isLocalEnv ? 'local' : (deploymentType || 'cloud'),
       createdAt: new Date().toISOString(),
     });
 
@@ -77,19 +93,47 @@ export async function POST(request: NextRequest) {
     let existingAgents: string[] = [];
 
     try {
-      const [connections, tools, toolkits, agents] = await Promise.all([
-        client.listConnections().catch(() => []),
-        client.listTools().catch(() => []),
-        client.listToolkits().catch(() => []),
-        client.listAgents().catch(() => []),
-      ]);
+      console.log(`[Validate] Fetching existing components from ${isLocalEnv ? 'local' : 'remote'} environment: ${endpoint}`);
+      
+      if (isLocalEnv) {
+        // Use CLI for local environments since REST API returns 404 for some endpoints
+        console.log('[Validate] Using CLI to list components for local environment');
+        
+        const [tools, toolkits, connections, agents] = await Promise.all([
+          listComponentNamesCli('tools'),
+          listComponentNamesCli('toolkits'),
+          listComponentNamesCli('connections'),
+          listComponentNamesCli('agents'),
+        ]);
+        
+        existingTools = tools;
+        existingToolkits = toolkits;
+        existingConnections = connections;
+        existingAgents = agents;
+      } else {
+        // Use REST API for remote environments
+        const [connections, tools, toolkits, agents] = await Promise.all([
+          client.listConnections().catch((e) => { console.warn('[Validate] listConnections failed:', e.message); return []; }),
+          client.listTools().catch((e) => { console.warn('[Validate] listTools failed:', e.message); return []; }),
+          client.listToolkits().catch((e) => { console.warn('[Validate] listToolkits failed:', e.message); return []; }),
+          client.listAgents().catch((e) => { console.warn('[Validate] listAgents failed:', e.message); return []; }),
+        ]);
 
-      existingConnections = connections.map(c => c.app_id || c.name);
-      existingTools = tools.map(t => t.name);
-      existingToolkits = toolkits.map(tk => tk.name);
-      existingAgents = agents.map(a => a.name);
+        existingConnections = connections.map(c => c.app_id || c.name);
+        existingTools = tools.map(t => t.name);
+        existingToolkits = toolkits.map(tk => tk.name);
+        existingAgents = agents.map(a => a.name);
+      }
+      
+      console.log(`[Validate] Found existing - connections: ${existingConnections.length}, tools: ${existingTools.length}, toolkits: ${existingToolkits.length}, agents: ${existingAgents.length}`);
+      if (existingTools.length > 0) {
+        console.log(`[Validate] Existing tools: ${existingTools.join(', ')}`);
+      }
+      if (existingAgents.length > 0) {
+        console.log(`[Validate] Existing agents: ${existingAgents.join(', ')}`);
+      }
     } catch (error) {
-      console.warn('Failed to fetch some existing components:', error);
+      console.warn('[Validate] Failed to fetch some existing components:', error);
     }
 
     // Create lookup sets
@@ -111,6 +155,7 @@ export async function POST(request: NextRequest) {
     // Analyze dependencies and build import order
     const importOrder: ImportOrderItem[] = [];
     const missingDependencies: MissingDependency[] = [];
+    const conflicts: ConflictItem[] = [];
     const warnings: string[] = [];
 
     // Sort components by type priority
@@ -161,12 +206,23 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Check if component already exists in environment (conflict detection)
+      const existsInEnv = existingByType[component.type]?.has(component.name) || false;
+      
+      if (existsInEnv) {
+        conflicts.push({
+          componentName: component.name,
+          componentType: component.type,
+        });
+      }
+
       importOrder.push({
         component,
         order: TYPE_PRIORITY[component.type],
         dependsOn,
         status,
         blockReason,
+        existsInEnvironment: existsInEnv,
       });
     }
 
@@ -181,10 +237,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Add warning for conflicts
+    if (conflicts.length > 0) {
+      warnings.push(
+        `${conflicts.length} component(s) already exist in the environment`
+      );
+    }
+
     const result: ImportValidationResult = {
       canImport,
       importOrder,
       missingDependencies,
+      conflicts,
       warnings,
     };
 

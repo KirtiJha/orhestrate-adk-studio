@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate';
+import { listToolkitsCli } from '@/lib/orchestrate/cli';
 import type { OrchestrateInstance } from '@/types/orchestrate';
 
 export async function GET(request: NextRequest) {
@@ -30,12 +31,32 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // For local environments, use CLI since REST API returns 404 for toolkits
+    if (isLocalEnv) {
+      console.log('[Toolkits API] Using CLI for local environment');
+      const cliToolkits = await listToolkitsCli();
+      
+      // Transform CLI output to match expected Toolkit interface
+      const toolkits = cliToolkits.map(t => ({
+        name: t.name,
+        description: t.description,
+        kind: t.kind,
+        tools_count: t.tools_count,
+      }));
+      
+      return NextResponse.json({
+        success: true,
+        data: toolkits,
+      });
+    }
+
+    // For remote environments, use REST API
     const instance: OrchestrateInstance = {
       id: 'current',
       name: 'Current Instance',
       apiEndpoint,
       apiKey: apiKey || '',
-      deploymentType: isLocalEnv ? 'local' : ((deploymentType as 'cloud' | 'cpd') || 'cloud'),
+      deploymentType: (deploymentType as 'cloud' | 'cpd') || 'cloud',
       createdAt: new Date().toISOString(),
     };
 
@@ -48,13 +69,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof OrchestrateApiError) {
-      // For local environments, 404 means no resources exist yet - return empty array
-      if (isLocalEnv && error.statusCode === 404) {
-        return NextResponse.json({
-          success: true,
-          data: [],
-        });
-      }
       return NextResponse.json(
         { success: false, error: error.message, details: error.details },
         { status: error.statusCode || 500 }

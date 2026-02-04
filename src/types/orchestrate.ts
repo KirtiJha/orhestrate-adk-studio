@@ -330,6 +330,7 @@ export interface ImportValidationResult {
   canImport: boolean;
   importOrder: ImportOrderItem[];
   missingDependencies: MissingDependency[];
+  conflicts: ConflictItem[];
   warnings: string[];
 }
 
@@ -339,6 +340,14 @@ export interface ImportOrderItem {
   dependsOn: string[];
   status: 'pending' | 'ready' | 'blocked' | 'imported';
   blockReason?: string;
+  existsInEnvironment?: boolean;
+  conflictAction?: 'replace' | 'skip';
+}
+
+export interface ConflictItem {
+  componentName: string;
+  componentType: string;
+  existingId?: string;
 }
 
 export interface MissingDependency {

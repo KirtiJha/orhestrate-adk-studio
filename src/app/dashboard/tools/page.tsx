@@ -514,13 +514,15 @@ function ToolDetailSheet({
                 Metadata
               </h4>
               <div className="grid gap-2 text-sm">
-                <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
-                  <span className="text-muted-foreground">ID</span>
-                  <div className="flex items-center gap-1">
-                    <code className="text-xs font-mono">{tool.id.slice(0, 12)}...</code>
-                    <CopyButton text={tool.id} label="Copy ID" />
+                {tool.id && (
+                  <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
+                    <span className="text-muted-foreground">ID</span>
+                    <div className="flex items-center gap-1">
+                      <code className="text-xs font-mono">{tool.id.slice(0, 12)}...</code>
+                      <CopyButton text={tool.id} label="Copy ID" />
+                    </div>
                   </div>
-                </div>
+                )}
                 {tool.createdOn && (
                   <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-muted/30">
                     <span className="text-muted-foreground">Created</span>
@@ -1162,7 +1164,7 @@ export default function ToolsPage() {
                   ) : (
                     filteredTools.map((tool) => (
                       <TableRow
-                        key={tool.id}
+                        key={tool.id || tool.name}
                         className="cursor-pointer hover:bg-muted/50"
                         onClick={() => handleViewDetails(tool)}
                       >

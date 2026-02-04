@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { formatDistanceToNow } from 'date-fns';
 import {
@@ -328,6 +328,12 @@ export function ActivityLog({ maxHeight = '400px', showHeader = true }: Activity
 export function ActivityLogSheet() {
   const { activities, markAllAsRead, getUnreadCount } = useActivityStore();
   const [isOpen, setIsOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  
+  // Only calculate badge after mount to avoid hydration mismatch
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   
   const unreadCount = getUnreadCount();
   const pendingCount = activities.filter(a => a.status === 'pending').length;
@@ -350,7 +356,7 @@ export function ActivityLogSheet() {
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon" className="relative">
           <History className="h-5 w-5" />
-          {badgeCount > 0 && (
+          {mounted && badgeCount > 0 && (
             <span className={cn(
               "absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full text-[10px] font-bold flex items-center justify-center text-white",
               badgeColor

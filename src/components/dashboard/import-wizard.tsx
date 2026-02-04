@@ -131,6 +131,119 @@ function CollapsibleSection({
   );
 }
 
+// Expandable item component for showing component details
+function ExpandableItem({ item }: { item: RepositoryComponent }) {
+  const [isOpen, setIsOpen] = useState(false);
+  
+  const hasDetails = item.description || 
+    (item.dependencies && item.dependencies.length > 0) ||
+    item.toolKind || item.agentStyle || item.toolkitKind || item.connectionKind ||
+    item.llm || item.agentTools?.length || item.agentToolkits?.length;
+
+  if (!hasDetails) {
+    // If no details, render as plain item
+    return (
+      <div className="flex items-center gap-2 text-sm py-1.5 px-2 rounded hover:bg-muted/50">
+        <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0 opacity-30" />
+        <span className="flex-1 truncate">{item.displayName || item.name}</span>
+        {item.dependencies && item.dependencies.length > 0 && (
+          <Badge variant="outline" className="text-xs shrink-0">
+            {item.dependencies.length} deps
+          </Badge>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+      <CollapsibleTrigger asChild>
+        <button className="flex items-center gap-2 w-full text-sm py-1.5 px-2 rounded hover:bg-muted/50 transition-colors">
+          <ChevronRight className={`h-3 w-3 text-muted-foreground shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+          <span className="flex-1 truncate text-left">{item.displayName || item.name}</span>
+          {item.dependencies && item.dependencies.length > 0 && (
+            <Badge variant="outline" className="text-xs shrink-0">
+              {item.dependencies.length} deps
+            </Badge>
+          )}
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pl-5 pr-2 pb-2 pt-1">
+        <div className="space-y-2 text-xs text-muted-foreground border-l-2 border-muted pl-3">
+          {/* Description */}
+          {item.description && (
+            <p className="leading-relaxed">{item.description}</p>
+          )}
+          
+          {/* Type-specific details */}
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {/* Tool details */}
+            {item.toolKind && (
+              <span>Kind: <span className="text-foreground">{item.toolKind}</span></span>
+            )}
+            {item.toolConnection && (
+              <span>Connection: <span className="text-foreground">{item.toolConnection}</span></span>
+            )}
+            
+            {/* Agent details */}
+            {item.agentStyle && (
+              <span>Style: <span className="text-foreground">{item.agentStyle}</span></span>
+            )}
+            {item.llm && (
+              <span>LLM: <span className="text-foreground">{item.llm}</span></span>
+            )}
+            
+            {/* Toolkit details */}
+            {item.toolkitKind && (
+              <span>Kind: <span className="text-foreground">{item.toolkitKind}</span></span>
+            )}
+            {item.toolkitToolsCount !== undefined && (
+              <span>Tools: <span className="text-foreground">{item.toolkitToolsCount}</span></span>
+            )}
+            
+            {/* Connection details */}
+            {item.connectionKind && (
+              <span>Kind: <span className="text-foreground">{item.connectionKind}</span></span>
+            )}
+            {item.connectionType && (
+              <span>Type: <span className="text-foreground">{item.connectionType}</span></span>
+            )}
+          </div>
+          
+          {/* Agent tools and toolkits */}
+          {item.agentTools && item.agentTools.length > 0 && (
+            <div>
+              <span>Tools: </span>
+              <span className="text-foreground">{item.agentTools.join(', ')}</span>
+            </div>
+          )}
+          {item.agentToolkits && item.agentToolkits.length > 0 && (
+            <div>
+              <span>Toolkits: </span>
+              <span className="text-foreground">{item.agentToolkits.join(', ')}</span>
+            </div>
+          )}
+          
+          {/* Dependencies */}
+          {item.dependencies && item.dependencies.length > 0 && (
+            <div>
+              <span className="font-medium">Dependencies:</span>
+              <ul className="mt-1 space-y-0.5">
+                {item.dependencies.map((dep, i) => (
+                  <li key={i} className="flex items-center gap-1">
+                    <span className="text-foreground">{dep.name}</span>
+                    <span className="text-muted-foreground/70">({dep.type})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function ImportWizard({
   open,
   onOpenChange,
@@ -144,6 +257,8 @@ export function ImportWizard({
   const [validationResult, setValidationResult] = useState<ImportValidationResult | null>(null);
   const [importResults, setImportResults] = useState<ImportResult[]>([]);
   const [currentImportIndex, setCurrentImportIndex] = useState(0);
+  // Track conflict actions: componentName -> 'replace' | 'skip'
+  const [conflictActions, setConflictActions] = useState<Record<string, 'replace' | 'skip'>>({});
 
   // Activity logging
   const addActivity = useActivityStore((state) => state.addActivity);
@@ -166,6 +281,7 @@ export function ImportWizard({
       setValidationResult(null);
       setImportResults([]);
       setCurrentImportIndex(0);
+      setConflictActions({});
     }
   }, [open]);
 
@@ -215,9 +331,13 @@ export function ImportWizard({
   }, [components, repositoryPath, activeEnv]);
 
   // Import a single component
-  const importComponent = async (component: RepositoryComponent): Promise<ImportResult> => {
+  // For local environments, use CLI-based import
+  const importComponent = async (component: RepositoryComponent, conflictAction?: 'replace' | 'skip'): Promise<ImportResult> => {
+    const isLocalEnv = activeEnv.type === 'local' || activeEnv.url?.includes('localhost');
+    const endpoint = isLocalEnv ? "/api/repositories/import-cli" : "/api/repositories/import";
+    
     try {
-      const response = await fetch("/api/repositories/import", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -228,6 +348,7 @@ export function ImportWizard({
         body: JSON.stringify({
           component,
           repositoryPath,
+          conflictAction,
         }),
       });
 
@@ -284,15 +405,17 @@ export function ImportWizard({
     setStep("import");
     const results: ImportResult[] = [];
 
-    // Get components that can be imported (not blocked)
+    // Get components that can be imported (not blocked and not skipped)
     const importableItems = validationResult.importOrder.filter(
-      (item) => item.status !== "blocked"
+      (item) => item.status !== "blocked" && conflictActions[item.component.name] !== 'skip'
     );
 
     for (let i = 0; i < importableItems.length; i++) {
       setCurrentImportIndex(i);
       const item = importableItems[i];
-      const result = await importComponent(item.component);
+      // Get the conflict action for this component
+      const conflictAction = item.existsInEnvironment ? conflictActions[item.component.name] : undefined;
+      const result = await importComponent(item.component, conflictAction);
       results.push(result);
       setImportResults([...results]);
 
@@ -300,6 +423,19 @@ export function ImportWizard({
       if (i < importableItems.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
+    }
+
+    // Add skipped components to results
+    const skippedItems = validationResult.importOrder.filter(
+      (item) => conflictActions[item.component.name] === 'skip'
+    );
+    for (const item of skippedItems) {
+      results.push({
+        componentName: item.component.name,
+        componentType: item.component.type,
+        success: true,
+        message: `Skipped - already exists in environment`,
+      });
     }
 
     setStep("complete");
@@ -319,7 +455,7 @@ export function ImportWizard({
 
     onImportComplete?.(results);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [validationResult, repositoryPath, activeEnv, onImportComplete]);
+  }, [validationResult, repositoryPath, activeEnv, onImportComplete, conflictActions]);
 
   // Render step content
   const renderStepContent = () => {
@@ -347,20 +483,9 @@ export function ImportWizard({
                       icon={<Icon className={`h-4 w-4 ${typeColors[type]}`} />}
                       defaultOpen={true}
                     >
-                      <div className="space-y-1">
+                      <div className="space-y-0.5">
                         {items.map((item) => (
-                          <div
-                            key={item.path}
-                            className="flex items-center gap-2 text-sm py-1.5 px-2 rounded hover:bg-muted/50"
-                          >
-                            <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />
-                            <span className="flex-1 truncate">{item.displayName || item.name}</span>
-                            {item.dependencies && item.dependencies.length > 0 && (
-                              <Badge variant="outline" className="text-xs shrink-0">
-                                {item.dependencies.length} deps
-                              </Badge>
-                            )}
-                          </div>
+                          <ExpandableItem key={item.path} item={item} />
                         ))}
                       </div>
                     </CollapsibleSection>
@@ -449,6 +574,97 @@ export function ImportWizard({
               </div>
             )}
 
+            {/* Conflicts - Components that already exist */}
+            {validationResult.conflicts && validationResult.conflicts.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <h4 className="font-medium text-sm">Existing Components</h4>
+                  <Badge variant="outline" className="text-xs">
+                    {validationResult.conflicts.length} conflicts
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  These components already exist in your environment. Choose what to do with each:
+                </p>
+                <div className="space-y-2">
+                  {validationResult.conflicts.map((conflict) => {
+                    const Icon = typeIcons[conflict.componentType as keyof typeof typeIcons];
+                    const action = conflictActions[conflict.componentName];
+                    return (
+                      <div
+                        key={`${conflict.componentType}-${conflict.componentName}`}
+                        className="flex items-center gap-3 p-2 rounded-lg bg-amber-500/5 border border-amber-500/10"
+                      >
+                        <div className={`p-1 rounded ${typeBgColors[conflict.componentType as keyof typeof typeBgColors]}`}>
+                          <Icon className={`h-3 w-3 ${typeColors[conflict.componentType as keyof typeof typeColors]}`} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <span className="text-sm font-medium">{conflict.componentName}</span>
+                          <span className="text-xs text-muted-foreground ml-2">
+                            ({conflict.componentType})
+                          </span>
+                        </div>
+                        <div className="flex gap-1.5 shrink-0">
+                          <Button
+                            size="sm"
+                            variant={action === 'replace' ? 'default' : 'outline'}
+                            className="h-7 text-xs px-2"
+                            onClick={() => setConflictActions(prev => ({
+                              ...prev,
+                              [conflict.componentName]: 'replace'
+                            }))}
+                          >
+                            Replace
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={action === 'skip' ? 'secondary' : 'outline'}
+                            className="h-7 text-xs px-2"
+                            onClick={() => setConflictActions(prev => ({
+                              ...prev,
+                              [conflict.componentName]: 'skip'
+                            }))}
+                          >
+                            Skip
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-xs h-7"
+                    onClick={() => {
+                      const actions: Record<string, 'replace' | 'skip'> = {};
+                      validationResult.conflicts.forEach(c => {
+                        actions[c.componentName] = 'replace';
+                      });
+                      setConflictActions(prev => ({ ...prev, ...actions }));
+                    }}
+                  >
+                    Replace All
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-xs h-7"
+                    onClick={() => {
+                      const actions: Record<string, 'replace' | 'skip'> = {};
+                      validationResult.conflicts.forEach(c => {
+                        actions[c.componentName] = 'skip';
+                      });
+                      setConflictActions(prev => ({ ...prev, ...actions }));
+                    }}
+                  >
+                    Skip All
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {/* Warnings */}
             {validationResult.warnings.length > 0 && (
               <div className="space-y-2">
@@ -470,40 +686,62 @@ export function ImportWizard({
                 <div className="space-y-2 pr-4">
                   {validationResult.importOrder.map((item, i) => {
                     const Icon = typeIcons[item.component.type];
+                    const conflictAction = conflictActions[item.component.name];
+                    const isSkipped = conflictAction === 'skip';
+                    const isReplacing = item.existsInEnvironment && conflictAction === 'replace';
+                    
                     return (
                       <div
                         key={item.component.path}
-                        className={`flex items-center gap-3 p-2 rounded-lg ${
+                        className={`flex items-start gap-3 p-2 rounded-lg ${
                           item.status === "blocked"
                             ? "bg-red-500/5 border border-red-500/10"
+                            : isSkipped
+                            ? "bg-muted/30 opacity-60"
+                            : item.existsInEnvironment
+                            ? "bg-amber-500/5 border border-amber-500/10"
                             : "bg-muted/50"
                         }`}
                       >
-                        <span className="text-xs text-muted-foreground w-5">
+                        <span className="text-xs text-muted-foreground w-5 pt-0.5 shrink-0">
                           {i + 1}.
                         </span>
-                        <div className={`p-1 rounded ${typeBgColors[item.component.type]}`}>
+                        <div className={`p-1 rounded shrink-0 ${typeBgColors[item.component.type]}`}>
                           <Icon className={`h-3 w-3 ${typeColors[item.component.type]}`} />
                         </div>
-                        <span className="flex-1 text-sm">
-                          {item.component.displayName || item.component.name}
-                        </span>
-                        {item.status === "blocked" ? (
-                          <Badge variant="destructive" className="text-xs">
-                            Blocked
-                          </Badge>
-                        ) : item.dependsOn.length > 0 ? (
-                          <Badge variant="outline" className="text-xs">
-                            After: {item.dependsOn.join(", ")}
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="secondary"
-                            className="text-xs bg-green-500/10 text-green-600"
-                          >
-                            Ready
-                          </Badge>
-                        )}
+                        <div className="flex-1 min-w-0">
+                          <span className={`text-sm block truncate ${isSkipped ? 'line-through' : ''}`}>
+                            {item.component.displayName || item.component.name}
+                          </span>
+                          {item.status === "blocked" ? (
+                            <Badge variant="destructive" className="text-xs mt-1">
+                              Blocked
+                            </Badge>
+                          ) : isSkipped ? (
+                            <Badge variant="secondary" className="text-xs mt-1">
+                              Skipped
+                            </Badge>
+                          ) : isReplacing ? (
+                            <Badge variant="outline" className="text-xs mt-1 border-amber-500/50 text-amber-600">
+                              Will Replace
+                            </Badge>
+                          ) : item.existsInEnvironment && !conflictAction ? (
+                            <Badge variant="outline" className="text-xs mt-1 border-amber-500/50 text-amber-600">
+                              ⚠️ Exists - Choose Action
+                            </Badge>
+                          ) : item.dependsOn.length > 0 ? (
+                            <span className="text-xs text-muted-foreground mt-1 block">
+                              After: {item.dependsOn.join(", ")}
+                            </span>
+                          ) : (
+                            <Badge
+                              variant="secondary"
+                              className="text-xs mt-1 bg-green-500/10 text-green-600"
+                            >
+                              Ready
+                            </Badge>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -673,6 +911,15 @@ export function ImportWizard({
         );
 
       case "validate":
+        // Check if all conflicts have been resolved
+        const hasUnresolvedConflicts = validationResult?.conflicts?.some(
+          c => !conflictActions[c.componentName]
+        ) || false;
+        const allBlocked = validationResult?.importOrder.every(i => i.status === 'blocked');
+        const importableCount = validationResult?.importOrder.filter(
+          i => i.status !== 'blocked' && conflictActions[i.component.name] !== 'skip'
+        ).length || 0;
+        
         return (
           <>
             <Button variant="outline" onClick={() => setStep("review")}>
@@ -680,17 +927,25 @@ export function ImportWizard({
             </Button>
             <Button
               onClick={handleImport}
-              disabled={!validationResult?.canImport && validationResult?.importOrder.every(i => i.status === 'blocked')}
+              disabled={hasUnresolvedConflicts || (allBlocked && importableCount === 0)}
             >
-              {validationResult?.canImport ? (
+              {hasUnresolvedConflicts ? (
                 <>
-                  Import All
+                  Resolve Conflicts First
+                </>
+              ) : validationResult?.canImport && importableCount > 0 ? (
+                <>
+                  Import All ({importableCount})
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </>
+              ) : importableCount > 0 ? (
+                <>
+                  Import Available ({importableCount})
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </>
               ) : (
                 <>
-                  Import Available ({validationResult?.importOrder.filter(i => i.status !== 'blocked').length || 0})
-                  <ArrowRight className="ml-2 h-4 w-4" />
+                  Nothing to Import
                 </>
               )}
             </Button>

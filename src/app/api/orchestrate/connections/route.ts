@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate';
+import { listConnectionsCli } from '@/lib/orchestrate/cli';
 import type { OrchestrateInstance } from '@/types/orchestrate';
 
 export async function GET(request: NextRequest) {
@@ -30,12 +31,32 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // For local environments, use CLI since REST API returns 404 for connections
+    if (isLocalEnv) {
+      console.log('[Connections API] Using CLI for local environment');
+      const cliConnections = await listConnectionsCli();
+      
+      // Transform CLI output to match expected Connection interface
+      const connections = cliConnections.map(c => ({
+        app_id: c.app_id,
+        name: c.name || c.app_id,
+        kind: c.kind,
+        status: c.status,
+      }));
+      
+      return NextResponse.json({
+        success: true,
+        data: connections,
+      });
+    }
+
+    // For remote environments, use REST API
     const instance: OrchestrateInstance = {
       id: 'current',
       name: 'Current Instance',
       apiEndpoint,
       apiKey: apiKey || '',
-      deploymentType: isLocalEnv ? 'local' : ((deploymentType as 'cloud' | 'cpd') || 'cloud'),
+      deploymentType: (deploymentType as 'cloud' | 'cpd') || 'cloud',
       createdAt: new Date().toISOString(),
     };
 
@@ -48,13 +69,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof OrchestrateApiError) {
-      // For local environments, 404 means no resources exist yet - return empty array
-      if (isLocalEnv && error.statusCode === 404) {
-        return NextResponse.json({
-          success: true,
-          data: [],
-        });
-      }
       return NextResponse.json(
         { success: false, error: error.message, details: error.details },
         { status: error.statusCode || 500 }

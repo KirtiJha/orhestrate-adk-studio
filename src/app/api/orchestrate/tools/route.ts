@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { OrchestrateClient, OrchestrateApiError } from "@/lib/orchestrate";
+import { listToolsCli } from "@/lib/orchestrate/cli";
 import type { OrchestrateInstance } from "@/types/orchestrate";
 
 export async function GET(request: NextRequest) {
@@ -33,12 +34,41 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // For local environments, use CLI since REST API returns 404 for tools
+    if (isLocalEnv) {
+      console.log('[Tools API] Using CLI for local environment');
+      const cliTools = await listToolsCli();
+      
+      // Transform CLI output to match expected Tool interface
+      // Include id field for tool lookup (agent tools reference by ID)
+      const tools = cliTools.map(t => ({
+        id: t.id || '',
+        name: t.name,
+        displayName: t.display_name || t.name,
+        description: t.description,
+        kind: t.kind || 'python',
+        app_id: t.app_id,
+        connection: t.connection,
+        toolkit_id: t.toolkit_id,
+        input_schema: t.input_schema,
+        output_schema: t.output_schema,
+        createdOn: t.createdOn,
+        updatedAt: t.updatedAt,
+      }));
+      
+      return NextResponse.json({
+        success: true,
+        data: tools,
+      });
+    }
+
+    // For remote environments, use REST API
     const instance: OrchestrateInstance = {
       id: "current",
       name: "Current Instance",
       apiEndpoint,
       apiKey: apiKey || '',
-      deploymentType: isLocalEnv ? 'local' : ((deploymentType as "cloud" | "cpd") || "cloud"),
+      deploymentType: (deploymentType as "cloud" | "cpd") || "cloud",
       createdAt: new Date().toISOString(),
     };
 
@@ -51,13 +81,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof OrchestrateApiError) {
-      // For local environments, 404 means no resources exist yet - return empty array
-      if (isLocalEnv && error.statusCode === 404) {
-        return NextResponse.json({
-          success: true,
-          data: [],
-        });
-      }
       return NextResponse.json(
         { success: false, error: error.message, details: error.details },
         { status: error.statusCode || 500 },
