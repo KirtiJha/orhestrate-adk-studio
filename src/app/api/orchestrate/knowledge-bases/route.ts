@@ -8,12 +8,15 @@ import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate';
 import type { OrchestrateInstance } from '@/types/orchestrate';
 
 export async function GET(request: NextRequest) {
-  try {
-    // Get instance details from headers
-    const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
-    const apiKey = request.headers.get('x-orchestrate-apikey');
-    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
+  // Get instance details from headers
+  const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
+  const apiKey = request.headers.get('x-orchestrate-apikey');
+  const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
 
+  // Local environments don't require API key
+  const isLocalEnv = deploymentType === 'local' || apiEndpoint?.includes('localhost');
+
+  try {
     if (!apiEndpoint) {
       return NextResponse.json(
         { success: false, error: 'API endpoint required' },
@@ -21,8 +24,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Local environments don't require API key
-    const isLocalEnv = deploymentType === 'local' || apiEndpoint.includes('localhost');
     if (!isLocalEnv && !apiKey) {
       return NextResponse.json(
         { success: false, error: 'API key required for remote environments' },
@@ -53,6 +54,13 @@ export async function GET(request: NextRequest) {
     }
     
     if (error instanceof OrchestrateApiError) {
+      // For local environments, 404 means no resources exist yet - return empty array
+      if (isLocalEnv && error.statusCode === 404) {
+        return NextResponse.json({
+          success: true,
+          data: [],
+        });
+      }
       return NextResponse.json(
         { success: false, error: error.message, details: error.details },
         { status: error.statusCode || 500 }
