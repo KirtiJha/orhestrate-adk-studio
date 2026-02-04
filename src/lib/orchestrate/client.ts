@@ -1219,6 +1219,100 @@ export class OrchestrateClient {
         : msg.content.map(c => c.text?.value || '').join(''),
     }));
   }
+
+  /**
+   * Chat with an agent using the chat completions API
+   * POST /v1/orchestrate/{agent_id}/chat/completions
+   * 
+   * This is the preferred method for chatting with agents.
+   * It supports conversation continuity via thread IDs.
+   */
+  async chatWithAgent(
+    agentId: string,
+    message: string,
+    options?: {
+      threadId?: string;
+      stream?: boolean;
+      additionalParameters?: Record<string, unknown>;
+      context?: Record<string, unknown>;
+    }
+  ): Promise<{
+    id: string;
+    model: string;
+    threadId: string;
+    response: string;
+    choices: Array<{
+      message?: { role: string; content: string };
+      delta?: { content: string };
+    }>;
+  }> {
+    const { threadId, stream = false, additionalParameters, context } = options || {};
+
+    // Build request body per OpenAPI spec
+    const requestBody: {
+      messages: Array<{ role: string; content: string }>;
+      stream: boolean;
+      additional_parameters?: Record<string, unknown>;
+      context?: Record<string, unknown>;
+    } = {
+      messages: [
+        {
+          role: 'user',
+          content: message,
+        }
+      ],
+      stream,
+    };
+
+    if (additionalParameters) {
+      requestBody.additional_parameters = additionalParameters;
+    }
+
+    if (context) {
+      requestBody.context = context;
+    }
+
+    // Make the request with custom headers for thread ID
+    const apiPrefix = this.isLocalEnvironment ? '/api' : '';
+    const url = `${this.apiEndpoint}${apiPrefix}/${API_VERSION_V1}/orchestrate/${agentId}/chat/completions`;
+    
+    const headers = await this.getHeaders();
+    
+    // Add thread ID header if provided
+    if (threadId) {
+      (headers as Record<string, string>)['X-IBM-THREAD-ID'] = threadId;
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(requestBody),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new OrchestrateApiError(
+        errorData.message || errorData.detail || `Chat failed: HTTP ${response.status}`,
+        response.status,
+        errorData.detail,
+      );
+    }
+
+    const result = await response.json();
+
+    // Extract the assistant's response from choices
+    const assistantContent = result.choices?.[0]?.message?.content 
+      || result.choices?.[0]?.delta?.content
+      || '';
+
+    return {
+      id: result.id,
+      model: result.model,
+      threadId: result.thread_id,
+      response: assistantContent,
+      choices: result.choices || [],
+    };
+  }
 }
 
 /**

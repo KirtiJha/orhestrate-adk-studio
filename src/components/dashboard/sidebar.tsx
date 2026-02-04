@@ -19,6 +19,7 @@ import {
   Brain,
   Radio,
   Info,
+  MessageSquare,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -37,6 +38,7 @@ const navigation = [
     items: [
       { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
       { name: 'Environments', href: '/dashboard/environments', icon: Globe },
+      { name: 'Chat', href: '/dashboard/chat', icon: MessageSquare },
     ],
   },
   {

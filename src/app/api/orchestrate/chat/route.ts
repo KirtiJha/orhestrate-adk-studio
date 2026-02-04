@@ -3,7 +3,8 @@
  * POST /api/orchestrate/chat
  * 
  * Sends a message to an agent and returns the response.
- * Uses the Orchestrate runs API to communicate with agents.
+ * Uses the Orchestrate agent chat completions API:
+ * POST /v1/orchestrate/{agent_id}/chat/completions
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,16 +14,7 @@ import type { OrchestrateInstance } from '@/types/orchestrate';
 interface ChatRequest {
   agentId: string;
   message: string;
-  threadId?: string;
-}
-
-interface ChatResponse {
-  threadId: string;
-  runId: string;
-  messages: Array<{
-    role: 'user' | 'assistant';
-    content: string;
-  }>;
+  threadId?: string; // For conversation continuity
 }
 
 export async function POST(request: NextRequest) {
@@ -59,47 +51,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Create instance config for the client
     const instance: OrchestrateInstance = {
       id: 'current',
       name: 'Current Instance',
       apiEndpoint,
       apiKey: apiKey || '',
-      deploymentType: isLocalEnv ? 'local' : ((deploymentType as 'cloud' | 'cpd') || 'cloud'),
+      deploymentType: isLocalEnv ? 'local' : (deploymentType || 'cloud'),
       createdAt: new Date().toISOString(),
     };
 
+    // Use OrchestrateClient which handles auth properly
     const client = new OrchestrateClient(instance);
     
-    // Create a run to send the message
-    const runResponse = await client.createRun(agentId, message, threadId);
-
-    // Wait for the run to complete
-    const runStatus = await client.waitForRunCompletion(runResponse.run_id);
-
-    // Get thread messages
-    const messages = await client.getThreadMessages(runResponse.thread_id);
+    const result = await client.chatWithAgent(agentId, message, {
+      threadId,
+      stream: false,
+    });
 
     return NextResponse.json({
       success: true,
       data: {
-        threadId: runResponse.thread_id,
-        runId: runResponse.run_id,
-        status: runStatus.status,
-        messages: messages,
-      } as ChatResponse
+        threadId: result.threadId,
+        response: result.response,
+        model: result.model,
+      }
     });
 
   } catch (error) {
     console.error('Chat error:', error);
     
     if (error instanceof OrchestrateApiError) {
-      // For local environments, handle specific errors gracefully
-      if (isLocalEnv && error.statusCode === 404) {
-        return NextResponse.json(
-          { success: false, error: 'Agent not found or not available for chat' },
-          { status: 404 }
-        );
-      }
       return NextResponse.json(
         { success: false, error: error.message, details: error.details },
         { status: error.statusCode || 500 }
@@ -107,7 +89,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : 'Failed to chat with agent' },
+      { success: false, error: error instanceof Error ? error.message : 'Chat failed' },
       { status: 500 }
     );
   }

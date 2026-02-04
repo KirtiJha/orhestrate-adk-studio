@@ -118,7 +118,7 @@ import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { useCachedAgents, useCachedTools, invalidateAgentsCache } from "@/lib/hooks/use-dashboard-data";
 import { useActivityLogger } from "@/hooks/use-activity-logger";
-import { YamlEditor, CLICommandsCard, agentCommands, CLI_DOCS_URLS } from "@/components/dashboard";
+import { YamlEditor, CLICommandsCard, agentCommands, CLI_DOCS_URLS, AgentChat } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton, GridSkeleton } from "@/lib/performance/skeletons";
 import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
@@ -1114,6 +1114,10 @@ export default function AgentsPage() {
   const [yamlAgent, setYamlAgent] = useState<ExtendedAgent | null>(null);
   const [isLoadingYaml, setIsLoadingYaml] = useState(false);
   const [yamlError, setYamlError] = useState<string | undefined>();
+
+  // Chat state
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatAgent, setChatAgent] = useState<ExtendedAgent | null>(null);
 
   // Use cached agents data from dashboard store
   const {
@@ -2184,6 +2188,14 @@ export default function AgentsPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => {
+                              setChatAgent(agent);
+                              setChatOpen(true);
+                            }}>
+                              <MessageSquare className="mr-2 h-4 w-4" />
+                              Chat
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => handleViewDetails(agent)}>
                               <Eye className="mr-2 h-4 w-4" />
                               View Details
@@ -2344,6 +2356,22 @@ export default function AgentsPage() {
         onRefresh={handleRefreshYaml}
         fileName={`${yamlAgent?.name || 'agent'}.yaml`}
       />
+
+      {/* Chat Sheet */}
+      <Sheet open={chatOpen} onOpenChange={setChatOpen}>
+        <SheetContent side="right" className="w-[500px] sm:max-w-[500px] p-0">
+          {chatAgent && (
+            <AgentChat
+              key={chatAgent.id} // Force remount when agent changes
+              agentId={chatAgent.id}
+              agentName={chatAgent.name}
+              agentDisplayName={chatAgent.displayName}
+              agentModel={chatAgent.llmConfig?.model}
+              className="h-full"
+            />
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
