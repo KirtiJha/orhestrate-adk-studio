@@ -70,22 +70,38 @@ export function useDashboardData() {
 
   // Build headers for API requests
   const getHeaders = useCallback((): HeadersInit | null => {
-    if (!activeEnv || !activeEnv.apiKey) return null;
-    return {
+    if (!activeEnv) return null;
+    
+    // Check if this is a local environment (no API key required)
+    const isLocalEnv = activeEnv.type === 'local' || activeEnv.url?.includes('localhost');
+    
+    // For remote environments, API key is required
+    if (!isLocalEnv && !activeEnv.apiKey) return null;
+    
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'x-orchestrate-endpoint': activeEnv.url,
-      'x-orchestrate-apikey': activeEnv.apiKey,
       'x-orchestrate-deployment': activeEnv.type || 'local',
     };
+    
+    // Only include API key if present
+    if (activeEnv.apiKey) {
+      headers['x-orchestrate-apikey'] = activeEnv.apiKey;
+    }
+    
+    return headers;
   }, [activeEnv]);
+
+  // Current environment name for cache tracking
+  const currentEnvName = activeEnv?.name || null;
 
   // Fetch agents
   const fetchAgents = useCallback(async (options?: FetchOptions) => {
     const headers = getHeaders();
     if (!headers) return;
     
-    // Skip if cache is valid and not forcing refresh
-    if (!options?.force && isAgentsCacheValid()) {
+    // Skip if cache is valid for current environment and not forcing refresh
+    if (!options?.force && isAgentsCacheValid(currentEnvName || undefined)) {
       return;
     }
 
@@ -100,6 +116,8 @@ export function useDashboardData() {
       
       if (response.ok && data.success) {
         setAgents(data.data || []);
+        // Track which environment this cache belongs to
+        setAgentsCacheState({ environmentName: currentEnvName });
       } else {
         setAgentsCacheState({ 
           isFetching: false, 
@@ -112,14 +130,14 @@ export function useDashboardData() {
         error: error instanceof Error ? error.message : 'Failed to fetch agents' 
       });
     }
-  }, [getHeaders, isAgentsCacheValid, agentsCache.isFetching, setAgents, setAgentsCacheState]);
+  }, [getHeaders, isAgentsCacheValid, agentsCache.isFetching, setAgents, setAgentsCacheState, currentEnvName]);
 
   // Fetch tools
   const fetchTools = useCallback(async (options?: FetchOptions) => {
     const headers = getHeaders();
     if (!headers) return;
     
-    if (!options?.force && isToolsCacheValid()) {
+    if (!options?.force && isToolsCacheValid(currentEnvName || undefined)) {
       return;
     }
 
@@ -133,6 +151,7 @@ export function useDashboardData() {
       
       if (response.ok && data.success) {
         setTools(data.data || []);
+        setToolsCacheState({ environmentName: currentEnvName });
       } else {
         setToolsCacheState({ 
           isFetching: false, 
@@ -145,14 +164,14 @@ export function useDashboardData() {
         error: error instanceof Error ? error.message : 'Failed to fetch tools' 
       });
     }
-  }, [getHeaders, isToolsCacheValid, toolsCache.isFetching, setTools, setToolsCacheState]);
+  }, [getHeaders, isToolsCacheValid, toolsCache.isFetching, setTools, setToolsCacheState, currentEnvName]);
 
   // Fetch toolkits
   const fetchToolkits = useCallback(async (options?: FetchOptions) => {
     const headers = getHeaders();
     if (!headers) return;
     
-    if (!options?.force && isToolkitsCacheValid()) {
+    if (!options?.force && isToolkitsCacheValid(currentEnvName || undefined)) {
       return;
     }
 
@@ -166,6 +185,7 @@ export function useDashboardData() {
       
       if (response.ok && data.success) {
         setToolkits(data.data || []);
+        setToolkitsCacheState({ environmentName: currentEnvName });
       } else {
         setToolkitsCacheState({ 
           isFetching: false, 
@@ -178,14 +198,14 @@ export function useDashboardData() {
         error: error instanceof Error ? error.message : 'Failed to fetch toolkits' 
       });
     }
-  }, [getHeaders, isToolkitsCacheValid, toolkitsCache.isFetching, setToolkits, setToolkitsCacheState]);
+  }, [getHeaders, isToolkitsCacheValid, toolkitsCache.isFetching, setToolkits, setToolkitsCacheState, currentEnvName]);
 
   // Fetch connections
   const fetchConnections = useCallback(async (options?: FetchOptions) => {
     const headers = getHeaders();
     if (!headers) return;
     
-    if (!options?.force && isConnectionsCacheValid()) {
+    if (!options?.force && isConnectionsCacheValid(currentEnvName || undefined)) {
       return;
     }
 
@@ -199,6 +219,7 @@ export function useDashboardData() {
       
       if (response.ok && data.success) {
         setConnections(data.data || []);
+        setConnectionsCacheState({ environmentName: currentEnvName });
       } else {
         setConnectionsCacheState({ 
           isFetching: false, 
@@ -211,14 +232,14 @@ export function useDashboardData() {
         error: error instanceof Error ? error.message : 'Failed to fetch connections' 
       });
     }
-  }, [getHeaders, isConnectionsCacheValid, connectionsCache.isFetching, setConnections, setConnectionsCacheState]);
+  }, [getHeaders, isConnectionsCacheValid, connectionsCache.isFetching, setConnections, setConnectionsCacheState, currentEnvName]);
 
   // Fetch knowledge bases
   const fetchKnowledgeBases = useCallback(async (options?: FetchOptions) => {
     const headers = getHeaders();
     if (!headers) return;
     
-    if (!options?.force && isKnowledgeBasesCacheValid()) {
+    if (!options?.force && isKnowledgeBasesCacheValid(currentEnvName || undefined)) {
       return;
     }
 
@@ -232,6 +253,7 @@ export function useDashboardData() {
       
       if (response.ok && data.success) {
         setKnowledgeBases(data.data || []);
+        setKnowledgeBasesCacheState({ environmentName: currentEnvName });
       } else {
         setKnowledgeBasesCacheState({ 
           isFetching: false, 
@@ -244,14 +266,14 @@ export function useDashboardData() {
         error: error instanceof Error ? error.message : 'Failed to fetch knowledge bases' 
       });
     }
-  }, [getHeaders, isKnowledgeBasesCacheValid, knowledgeBasesCache.isFetching, setKnowledgeBases, setKnowledgeBasesCacheState]);
+  }, [getHeaders, isKnowledgeBasesCacheValid, knowledgeBasesCache.isFetching, setKnowledgeBases, setKnowledgeBasesCacheState, currentEnvName]);
 
   // Fetch models
   const fetchModels = useCallback(async (options?: FetchOptions) => {
     const headers = getHeaders();
     if (!headers) return;
     
-    if (!options?.force && isModelsCacheValid()) {
+    if (!options?.force && isModelsCacheValid(currentEnvName || undefined)) {
       return;
     }
 
@@ -267,6 +289,7 @@ export function useDashboardData() {
         // Models API returns { resources: [...] }
         const modelsList = data.data?.resources || data.data || [];
         setModels(modelsList);
+        setModelsCacheState({ environmentName: currentEnvName });
       } else {
         setModelsCacheState({ 
           isFetching: false, 
@@ -279,11 +302,16 @@ export function useDashboardData() {
         error: error instanceof Error ? error.message : 'Failed to fetch models' 
       });
     }
-  }, [getHeaders, isModelsCacheValid, modelsCache.isFetching, setModels, setModelsCacheState]);
+  }, [getHeaders, isModelsCacheValid, modelsCache.isFetching, setModels, setModelsCacheState, currentEnvName]);
 
   // Fetch all data
   const fetchAllData = useCallback(async (options?: FetchOptions) => {
-    if (!activeEnv?.apiKey) return;
+    // Check if this is a local environment (no API key required)
+    const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+    const hasAuth = isLocalEnv || activeEnv?.apiKey;
+    
+    // Skip if no valid auth (local env doesn't need API key)
+    if (!hasAuth) return;
     
     setInitializing(true);
     

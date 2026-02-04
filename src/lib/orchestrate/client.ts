@@ -127,6 +127,16 @@ interface TokenResponse {
 }
 
 /**
+ * Local Developer Edition default credentials
+ * These are the built-in credentials for the local wxo server
+ */
+const LOCAL_DEFAULT_USER = {
+  username: "wxo.archer@ibm.com",
+  password: "watsonx"
+};
+const LOCAL_DEFAULT_TENANT_NAME = "wxo-dev";
+
+/**
  * Orchestrate API Client
  */
 export class OrchestrateClient {
@@ -137,13 +147,14 @@ export class OrchestrateClient {
   private accessToken?: string;
   private tokenExpiry?: Date;
   private isLocalEnvironment: boolean;
+  private localTenantId?: string;
 
   constructor(instance: OrchestrateInstance) {
     this.apiEndpoint = instance.apiEndpoint.replace(/\/$/, "");
     this.apiKey = instance.apiKey;
     this.authorizationUrl = instance.authorizationUrl;
     this.authType = inferAuthType(this.apiEndpoint);
-    // Check if this is a local environment (no auth needed)
+    // Check if this is a local environment
     this.isLocalEnvironment = instance.deploymentType === 'local' || 
       this.apiEndpoint.includes('localhost') ||
       this.apiEndpoint.includes('127.0.0.1');
@@ -151,18 +162,17 @@ export class OrchestrateClient {
 
   /**
    * Exchange API key for access token via IAM/MCSP
-   * For local environments, no token exchange is needed
+   * For local environments, uses the built-in local auth flow
    */
   private async exchangeToken(): Promise<string> {
-    // Local environments don't need authentication
-    if (this.isLocalEnvironment) {
-      secureLog.info('Local environment - skipping token exchange');
-      return '';
-    }
-
     // Check if we have a valid cached token
     if (this.accessToken && this.tokenExpiry && this.tokenExpiry > new Date()) {
       return this.accessToken;
+    }
+
+    // Local environments use the local auth flow
+    if (this.isLocalEnvironment) {
+      return this.exchangeLocalToken();
     }
 
     // Determine auth URL
@@ -260,8 +270,121 @@ export class OrchestrateClient {
   }
 
   /**
+   * Exchange token for local Developer Edition
+   * Uses built-in credentials to get a tenant-scoped token
+   */
+  private async exchangeLocalToken(): Promise<string> {
+    secureLog.info('Local environment - using local auth flow');
+    
+    try {
+      // Step 1: Get a global user token
+      const authUrl = `${this.apiEndpoint}/api/v1/auth/token`;
+      const userTokenResponse = await fetch(authUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          username: LOCAL_DEFAULT_USER.username,
+          password: LOCAL_DEFAULT_USER.password,
+        }).toString(),
+      });
+
+      if (!userTokenResponse.ok) {
+        throw new OrchestrateApiError(
+          `Local auth failed: ${userTokenResponse.statusText}`,
+          userTokenResponse.status,
+        );
+      }
+
+      const userTokenData = await userTokenResponse.json();
+      const globalToken = userTokenData.access_token;
+      
+      if (!globalToken) {
+        throw new OrchestrateApiError('No access_token in local auth response', 500);
+      }
+
+      // Step 2: Get tenant ID (if not cached)
+      if (!this.localTenantId) {
+        const tenantsUrl = `${this.apiEndpoint}/api/v1/tenants`;
+        const tenantsResponse = await fetch(tenantsUrl, {
+          headers: {
+            "Authorization": `Bearer ${globalToken}`,
+            "Content-Type": "application/json",
+          },
+        });
+
+        if (!tenantsResponse.ok) {
+          throw new OrchestrateApiError(
+            `Failed to get tenants: ${tenantsResponse.statusText}`,
+            tenantsResponse.status,
+          );
+        }
+
+        const tenants = await tenantsResponse.json();
+        const defaultTenant = tenants.find((t: { name: string }) => t.name === LOCAL_DEFAULT_TENANT_NAME);
+        
+        if (!defaultTenant) {
+          secureLog.warn(`Default tenant '${LOCAL_DEFAULT_TENANT_NAME}' not found, using first tenant`);
+          this.localTenantId = tenants[0]?.id;
+        } else {
+          this.localTenantId = defaultTenant.id;
+        }
+
+        if (!this.localTenantId) {
+          throw new OrchestrateApiError('No tenant found for local environment', 404);
+        }
+        
+        secureLog.info(`Using local tenant: ${this.localTenantId}`);
+      }
+
+      // Step 3: Get tenant-scoped token
+      const tenantAuthUrl = `${this.apiEndpoint}/api/v1/auth/token?tenant_id=${this.localTenantId}`;
+      const tenantTokenResponse = await fetch(tenantAuthUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          username: LOCAL_DEFAULT_USER.username,
+          password: LOCAL_DEFAULT_USER.password,
+        }).toString(),
+      });
+
+      if (!tenantTokenResponse.ok) {
+        throw new OrchestrateApiError(
+          `Local tenant auth failed: ${tenantTokenResponse.statusText}`,
+          tenantTokenResponse.status,
+        );
+      }
+
+      const tenantTokenData = await tenantTokenResponse.json();
+      this.accessToken = tenantTokenData.access_token;
+      
+      if (!this.accessToken) {
+        throw new OrchestrateApiError('No access_token in local tenant auth response', 500);
+      }
+
+      // Local tokens don't have expiry, but we'll set a reasonable cache time (1 hour)
+      this.tokenExpiry = new Date(Date.now() + 3600 * 1000);
+      
+      secureLog.info('Local token exchange successful');
+      return this.accessToken;
+    } catch (error) {
+      if (error instanceof OrchestrateApiError) {
+        throw error;
+      }
+      secureLog.error('Local token exchange error', error);
+      throw new OrchestrateApiError(
+        `Local auth failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+        0,
+      );
+    }
+  }
+
+  /**
    * Get authorization headers with proper token
-   * For local environments, no Authorization header is needed
+   * Both local and remote environments need authorization
    */
   private async getHeaders(): Promise<HeadersInit> {
     const headers: HeadersInit = {
@@ -269,12 +392,10 @@ export class OrchestrateClient {
       Accept: "application/json",
     };
 
-    // Local environments don't need authorization
-    if (!this.isLocalEnvironment) {
-      const token = await this.exchangeToken();
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
+    // Both local and remote environments need authorization
+    const token = await this.exchangeToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
 
     return headers;
@@ -289,10 +410,12 @@ export class OrchestrateClient {
     body?: unknown,
     version: string = API_VERSION,
   ): Promise<T> {
-    // URL format: {base_url}/{version}{path}
-    // Example: https://api.cio.watson-orchestrate.ibm.com/instances/xxx/v1/orchestrate/agents
-    const url = `${this.apiEndpoint}/${version}${path}`;
-    secureLog.info(`${method} ${path}`);
+    // URL format differs between local and remote environments:
+    // Local: {base_url}/api/{version}{path} (e.g., http://localhost:4321/api/v1/orchestrate/agents)
+    // Remote: {base_url}/{version}{path} (e.g., https://api.cio.watson-orchestrate.ibm.com/instances/xxx/v1/orchestrate/agents)
+    const apiPrefix = this.isLocalEnvironment ? '/api' : '';
+    const url = `${this.apiEndpoint}${apiPrefix}/${version}${path}`;
+    secureLog.info(`${method} ${url}`);
     const headers = await this.getHeaders();
 
     const options: RequestInit = {

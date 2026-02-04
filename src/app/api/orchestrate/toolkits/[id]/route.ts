@@ -7,21 +7,29 @@ import { NextRequest, NextResponse } from 'next/server';
 import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate';
 import type { OrchestrateInstance } from '@/types/orchestrate';
 
-function createInstance(request: NextRequest): OrchestrateInstance | null {
+function createInstance(request: NextRequest): OrchestrateInstance | { error: string } | null {
   const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
   const apiKey = request.headers.get('x-orchestrate-apikey');
-  const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd';
+  const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
 
-  if (!apiEndpoint || !apiKey) {
-    return null;
+  if (!apiEndpoint) {
+    return { error: 'API endpoint is required' };
+  }
+
+  // Check if this is a local environment
+  const isLocalEnv = deploymentType === 'local' || apiEndpoint.includes('localhost');
+
+  // Only require API key for non-local environments
+  if (!isLocalEnv && !apiKey) {
+    return { error: 'API key is required for cloud/cpd environments' };
   }
 
   return {
     id: 'current',
     name: 'Current Instance',
     apiEndpoint,
-    apiKey,
-    deploymentType: deploymentType || 'cloud',
+    apiKey: apiKey || '',
+    deploymentType: isLocalEnv ? 'local' : (deploymentType || 'cloud'),
     createdAt: new Date().toISOString(),
   };
 }
@@ -41,6 +49,13 @@ export async function GET(
     if (!instance) {
       return NextResponse.json(
         { success: false, error: 'Instance credentials required' },
+        { status: 401 }
+      );
+    }
+
+    if ('error' in instance) {
+      return NextResponse.json(
+        { success: false, error: instance.error },
         { status: 401 }
       );
     }
@@ -79,9 +94,9 @@ export async function DELETE(
     const { id } = await params;
     const instance = createInstance(request);
 
-    if (!instance) {
+    if (!instance || 'error' in instance) {
       return NextResponse.json(
-        { success: false, error: 'Instance credentials required' },
+        { success: false, error: instance && 'error' in instance ? instance.error : 'Instance credentials required' },
         { status: 401 }
       );
     }

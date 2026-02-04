@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { 
   Bot, 
   Wrench, 
@@ -20,6 +20,13 @@ import {
   FileCode,
   RefreshCw,
   Brain,
+  Terminal,
+  Info,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Server,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -121,6 +128,9 @@ function EnvironmentStatusCard({
   env: { name: string; url: string; type?: string } | undefined;
   isConnected: boolean;
 }) {
+  // Check if this is a local environment
+  const isLocalEnv = env?.type === 'local' || env?.url?.includes('localhost');
+
   if (!env) {
     return (
       <Card className="border-dashed border-2">
@@ -184,15 +194,183 @@ function EnvironmentStatusCard({
       {!isConnected && (
         <CardContent>
           <p className="text-sm text-muted-foreground mb-3">
-            Configure your API key to connect and fetch data from this environment.
+            {isLocalEnv 
+              ? "Click Connect in the Environments page to fetch data from this local environment."
+              : "Configure your API key to connect and fetch data from this environment."
+            }
           </p>
           <Link href="/dashboard/environments">
             <Button size="sm">
-              Configure API Key
+              {isLocalEnv ? "Connect to Environment" : "Configure API Key"}
             </Button>
           </Link>
         </CardContent>
       )}
+    </Card>
+  );
+}
+
+// Local Environment Guide Card
+function LocalEnvironmentGuide() {
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  return (
+    <Card className="border-blue-500/30 bg-blue-500/5">
+      <CardContent className="py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-blue-500/10">
+              <Server className="h-4 w-4 text-blue-500" />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-sm">Local Developer Edition</span>
+              <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-600 border-blue-500/20">
+                Development
+              </Badge>
+              <span className="text-muted-foreground text-sm hidden sm:inline">—</span>
+              <span className="text-muted-foreground text-sm hidden sm:inline">
+                Resources appear as you create them via CLI
+              </span>
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-xs gap-1"
+            onClick={() => setIsExpanded(!isExpanded)}
+          >
+            <Terminal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">CLI Guide</span>
+            {isExpanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </Button>
+        </div>
+
+        {isExpanded && (
+          <div className="mt-4 space-y-4 pt-3 border-t">
+            {/* Prerequisites */}
+            <div>
+              <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-green-500" />
+                Prerequisites
+              </h4>
+              <ul className="text-sm text-muted-foreground space-y-1 ml-6">
+                <li>• IBM watsonx Orchestrate ADK installed (<code className="px-1 py-0.5 bg-muted rounded text-xs">pipx install ibm-watsonx-orchestrate</code>)</li>
+                <li>• Environment file (.env) with WO_ENTITLEMENT_KEY configured</li>
+                <li>• Docker/Lima running (automatically managed by ADK)</li>
+              </ul>
+            </div>
+
+            {/* Server Commands */}
+            <div>
+              <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-blue-500" />
+                Server Management
+              </h4>
+              <div className="space-y-2">
+                <div className="p-2 bg-muted rounded-md">
+                  <code className="text-xs text-muted-foreground block">
+                    # Start the local server
+                  </code>
+                  <code className="text-xs font-mono">
+                    orchestrate server start -e /path/to/.env
+                  </code>
+                </div>
+                <div className="p-2 bg-muted rounded-md">
+                  <code className="text-xs text-muted-foreground block">
+                    # Check server status
+                  </code>
+                  <code className="text-xs font-mono">
+                    orchestrate server logs
+                  </code>
+                </div>
+                <div className="p-2 bg-muted rounded-md">
+                  <code className="text-xs text-muted-foreground block">
+                    # Stop the server
+                  </code>
+                  <code className="text-xs font-mono">
+                    orchestrate server stop
+                  </code>
+                </div>
+              </div>
+            </div>
+
+            {/* Creating Resources */}
+            <div>
+              <h4 className="text-sm font-medium mb-2 flex items-center gap-2">
+                <Zap className="h-4 w-4 text-amber-500" />
+                Creating Resources
+              </h4>
+              <div className="space-y-2">
+                <div className="p-2 bg-muted rounded-md">
+                  <code className="text-xs text-muted-foreground block">
+                    # Deploy an agent
+                  </code>
+                  <code className="text-xs font-mono">
+                    orchestrate agents add -f agent.yaml
+                  </code>
+                </div>
+                <div className="p-2 bg-muted rounded-md">
+                  <code className="text-xs text-muted-foreground block">
+                    # Add a toolkit (MCP server)
+                  </code>
+                  <code className="text-xs font-mono">
+                    orchestrate toolkits add --kind mcp --name my_toolkit ...
+                  </code>
+                </div>
+                <div className="p-2 bg-muted rounded-md">
+                  <code className="text-xs text-muted-foreground block">
+                    # Configure connections
+                  </code>
+                  <code className="text-xs font-mono">
+                    orchestrate connections add -a my_connection
+                  </code>
+                </div>
+              </div>
+            </div>
+
+            {/* Links */}
+            <div className="flex flex-wrap gap-2 pt-2">
+              <a 
+                href="https://developer.watson-orchestrate.ibm.com/developer_edition/wxOde_overview" 
+                target="_blank" 
+                rel="noopener noreferrer"
+              >
+                <Button variant="outline" size="sm" className="text-xs">
+                  <BookOpen className="h-3 w-3 mr-1" />
+                  Documentation
+                  <ExternalLink className="h-3 w-3 ml-1" />
+                </Button>
+              </a>
+              <a 
+                href="http://localhost:4321/docs" 
+                target="_blank" 
+                rel="noopener noreferrer"
+              >
+                <Button variant="outline" size="sm" className="text-xs">
+                  <FileCode className="h-3 w-3 mr-1" />
+                  Local API Docs
+                  <ExternalLink className="h-3 w-3 ml-1" />
+                </Button>
+              </a>
+              <a 
+                href="http://localhost:3000/chat-lite" 
+                target="_blank" 
+                rel="noopener noreferrer"
+              >
+                <Button variant="outline" size="sm" className="text-xs">
+                  <Bot className="h-3 w-3 mr-1" />
+                  Local Chat UI
+                  <ExternalLink className="h-3 w-3 ml-1" />
+                </Button>
+              </a>
+            </div>
+          </div>
+        )}
+      </CardContent>
     </Card>
   );
 }
@@ -386,12 +564,22 @@ function ResourceBreakdown({
 }
 
 export default function DashboardPage() {
+  const [currentTime, setCurrentTime] = useState<string>("");
   const environments = useEnvironmentStore((state) => state.environments);
   const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
   const activeEnv = useMemo(
     () => environments.find((e) => e.name === activeEnvironmentName),
     [environments, activeEnvironmentName]
   );
+
+  // Set time client-side only to avoid hydration mismatch
+  useEffect(() => {
+    setCurrentTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    const interval = setInterval(() => {
+      setCurrentTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    }, 60000); // Update every minute
+    return () => clearInterval(interval);
+  }, []);
 
   // Use cached data hooks
   const { data: agents, isLoading: agentsLoading } = useCachedAgents();
@@ -480,7 +668,7 @@ export default function DashboardPage() {
             </Badge>
             <Badge variant="outline" className="gap-1">
               <Clock className="h-3 w-3" />
-              {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {currentTime || "--:--"}
             </Badge>
           </div>
         )}
@@ -488,6 +676,11 @@ export default function DashboardPage() {
 
       {/* Environment Status */}
       <EnvironmentStatusCard env={activeEnv} isConnected={!!isConnected} />
+
+      {/* Local Environment Guide - only show when connected to local env */}
+      {isConnected && isLocalEnv && (
+        <LocalEnvironmentGuide />
+      )}
 
       {/* Stats Grid */}
       {isConnected && (

@@ -29,10 +29,10 @@ async function handler(request: NextRequest) {
     let apiKey: string | undefined;
     let deploymentType: DeploymentType = "cloud";
 
-    if (headerEndpoint && headerApiKey) {
-      // Use headers
+    if (headerEndpoint) {
+      // Use headers - API key is optional for local environments
       apiEndpoint = headerEndpoint;
-      apiKey = headerApiKey;
+      apiKey = headerApiKey || undefined;
       deploymentType = (headerDeployment as DeploymentType) || "cloud";
     } else {
       // Fall back to body (legacy method)

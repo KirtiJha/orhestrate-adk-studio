@@ -17,11 +17,22 @@ export async function GET(
     // Get instance details from headers
     const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
     const apiKey = request.headers.get('x-orchestrate-apikey');
-    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd';
+    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
 
-    if (!apiEndpoint || !apiKey) {
+    if (!apiEndpoint) {
       return NextResponse.json(
-        { success: false, error: 'Instance credentials required' },
+        { success: false, error: 'API endpoint is required' },
+        { status: 401 }
+      );
+    }
+
+    // Check if this is a local environment
+    const isLocalEnv = deploymentType === 'local' || apiEndpoint.includes('localhost');
+
+    // Only require API key for non-local environments
+    if (!isLocalEnv && !apiKey) {
+      return NextResponse.json(
+        { success: false, error: 'API key is required for cloud/cpd environments' },
         { status: 401 }
       );
     }
@@ -30,8 +41,8 @@ export async function GET(
       id: 'current',
       name: 'Current Instance',
       apiEndpoint,
-      apiKey,
-      deploymentType: (deploymentType as 'cloud' | 'cpd') || 'cloud',
+      apiKey: apiKey || '',
+      deploymentType: isLocalEnv ? 'local' : (deploymentType || 'cloud'),
       createdAt: new Date().toISOString(),
     };
 
@@ -67,11 +78,22 @@ export async function DELETE(
     // Get instance details from headers
     const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
     const apiKey = request.headers.get('x-orchestrate-apikey');
-    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd';
+    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
 
-    if (!apiEndpoint || !apiKey) {
+    if (!apiEndpoint) {
       return NextResponse.json(
-        { success: false, error: 'Instance credentials required' },
+        { success: false, error: 'API endpoint is required' },
+        { status: 401 }
+      );
+    }
+
+    // Check if this is a local environment
+    const isLocalEnv = deploymentType === 'local' || apiEndpoint.includes('localhost');
+
+    // Only require API key for non-local environments
+    if (!isLocalEnv && !apiKey) {
+      return NextResponse.json(
+        { success: false, error: 'API key is required for cloud/cpd environments' },
         { status: 401 }
       );
     }
@@ -80,8 +102,8 @@ export async function DELETE(
       id: 'current',
       name: 'Current Instance',
       apiEndpoint,
-      apiKey,
-      deploymentType: (deploymentType as 'cloud' | 'cpd') || 'cloud',
+      apiKey: apiKey || '',
+      deploymentType: isLocalEnv ? 'local' : (deploymentType || 'cloud'),
       createdAt: new Date().toISOString(),
     };
 

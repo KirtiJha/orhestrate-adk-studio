@@ -1070,7 +1070,7 @@ export default function RepositoriesPage() {
     0
   );
 
-  if (!hasAuth) {
+  if (!activeEnv || !hasAuth) {
     return (
       <div className="space-y-6">
         <div>
@@ -1082,9 +1082,9 @@ export default function RepositoriesPage() {
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
             <FolderGit2 className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No API Key Set</h3>
+            <h3 className="text-lg font-semibold mb-2">No Environment Connected</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-md">
-              Please set an API key for your environment to import from
+              Please connect to an environment to import from
               repositories.
             </p>
             <Button asChild>

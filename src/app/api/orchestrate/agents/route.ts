@@ -17,11 +17,20 @@ async function handler(request: NextRequest) {
     // Get instance details from headers (passed from client)
     const apiEndpoint = request.headers.get('x-orchestrate-endpoint');
     const apiKey = request.headers.get('x-orchestrate-apikey');
-    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd';
+    const deploymentType = request.headers.get('x-orchestrate-deployment') as 'cloud' | 'cpd' | 'local';
 
-    if (!apiEndpoint || !apiKey) {
+    if (!apiEndpoint) {
       return NextResponse.json(
-        { success: false, error: 'Instance credentials required' },
+        { success: false, error: 'API endpoint required' },
+        { status: 401 }
+      );
+    }
+
+    // Local environments don't require API key
+    const isLocalEnv = deploymentType === 'local' || apiEndpoint.includes('localhost');
+    if (!isLocalEnv && !apiKey) {
+      return NextResponse.json(
+        { success: false, error: 'API key required for remote environments' },
         { status: 401 }
       );
     }
@@ -37,8 +46,8 @@ async function handler(request: NextRequest) {
       id: 'current',
       name: 'Current Instance',
       apiEndpoint,
-      apiKey,
-      deploymentType: deploymentType || 'cloud',
+      apiKey: apiKey || '',
+      deploymentType: isLocalEnv ? 'local' : (deploymentType || 'cloud'),
       createdAt: new Date().toISOString(),
     };
 

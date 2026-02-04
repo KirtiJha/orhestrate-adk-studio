@@ -42,7 +42,7 @@ const createDefaultLocalEnvironment = (): OrchestrateEnvironment => ({
   url: 'http://localhost:4321',
   type: 'local',
   isActive: true,
-  isConnected: false,
+  isConnected: true, // Local environments are auto-connected (no API key needed)
   createdAt: new Date().toISOString(),
 });
 
@@ -179,14 +179,22 @@ export const useEnvironmentStore = create<EnvironmentState>()(
       },
 
       setActiveEnvironment: (name: string) => {
-        set((state) => ({
-          environments: state.environments.map((e) => ({
-            ...e,
-            isActive: e.name === name,
-            lastActivated: e.name === name ? new Date().toISOString() : e.lastActivated,
-          })),
-          activeEnvironmentName: name,
-        }));
+        set((state) => {
+          const targetEnv = state.environments.find(e => e.name === name);
+          // Auto-connect local environments when activated
+          const isLocalEnv = targetEnv?.type === 'local' || targetEnv?.url?.includes('localhost');
+          
+          return {
+            environments: state.environments.map((e) => ({
+              ...e,
+              isActive: e.name === name,
+              lastActivated: e.name === name ? new Date().toISOString() : e.lastActivated,
+              // Auto-connect local environments
+              isConnected: e.name === name && isLocalEnv ? true : e.isConnected,
+            })),
+            activeEnvironmentName: name,
+          };
+        });
       },
 
       getActiveEnvironment: () => {

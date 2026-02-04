@@ -4,8 +4,11 @@
  * DataProvider - Initializes and manages dashboard data fetching
  * Wraps the dashboard layout to ensure data is fetched once on load
  * 
- * NOTE: This provider no longer blocks rendering - individual pages
- * show their own skeleton loading states for better UX
+ * Key behaviors:
+ * - Automatically fetches data when environment is connected
+ * - Invalidates cache and re-fetches when switching environments
+ * - Local environments don't require API keys
+ * - Does not block rendering - pages show their own loading states
  */
 
 import { useEffect, useRef, ReactNode, useMemo } from "react";
@@ -27,7 +30,7 @@ export function DataProvider({ children }: DataProviderProps) {
   );
   
   const fetchingRef = useRef(false);
-  const lastEnvKeyRef = useRef<string | null>(null);
+  const lastEnvNameRef = useRef<string | null>(null);
   
   const { 
     isInitializing, 
@@ -37,35 +40,42 @@ export function DataProvider({ children }: DataProviderProps) {
   
   const { invalidateAllCaches } = useDashboardStore();
 
-  // Create a key that changes when the environment connection state changes
-  const envKey = activeEnv ? `${activeEnv.name}-${activeEnv.apiKey || ''}-${activeEnv.isConnected}` : null;
-
   // Check if this is a local environment (no API key required)
   const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  
+  // Check if we have valid auth for this environment
+  const hasAuth = isLocalEnv || !!activeEnv?.apiKey;
 
-  // Fetch all data when environment becomes available or connection state changes
+  // Handle environment switching - invalidate cache when switching to different env
   useEffect(() => {
-    // Check if environment key changed (name, apiKey, or isConnected)
-    if (envKey !== lastEnvKeyRef.current) {
-      lastEnvKeyRef.current = envKey;
-      // Reset when environment changes - local envs don't need API key
-      const hasAuth = isLocalEnv || activeEnv?.apiKey;
-      if (envKey && activeEnv?.isConnected && hasAuth) {
+    const currentEnvName = activeEnv?.name || null;
+    
+    // Environment changed - invalidate cache and reset fetch state
+    if (currentEnvName !== lastEnvNameRef.current) {
+      console.log(`[DataProvider] Environment changed from "${lastEnvNameRef.current}" to "${currentEnvName}"`);
+      lastEnvNameRef.current = currentEnvName;
+      
+      // Invalidate cache when switching environments
+      if (currentEnvName) {
         invalidateAllCaches();
         fetchingRef.current = false;
       }
     }
+  }, [activeEnv?.name, invalidateAllCaches]);
 
-    // Only fetch if we have a connected environment (local envs don't need API key)
-    const hasAuth = isLocalEnv || activeEnv?.apiKey;
+  // Fetch data when connected environment is available
+  useEffect(() => {
     const canFetch = activeEnv?.isConnected && hasAuth;
-    if (canFetch && !isInitialized && !fetchingRef.current) {
+    
+    if (canFetch && !isInitialized && !isInitializing && !fetchingRef.current) {
+      console.log(`[DataProvider] Starting data fetch for environment: ${activeEnv.name}`);
       fetchingRef.current = true;
       fetchAllData().finally(() => {
-        // Keep fetchingRef true to prevent re-fetching
+        // Keep fetchingRef true to prevent re-fetching until environment changes
+        console.log(`[DataProvider] Data fetch completed for environment: ${activeEnv?.name}`);
       });
     }
-  }, [activeEnv, envKey, isInitialized, fetchAllData, invalidateAllCaches, isLocalEnv]);
+  }, [activeEnv, hasAuth, isInitialized, isInitializing, fetchAllData]);
 
   // Don't block rendering - let individual pages show their own skeletons
   return <>{children}</>;

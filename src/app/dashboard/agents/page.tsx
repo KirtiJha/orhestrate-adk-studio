@@ -1133,7 +1133,8 @@ export default function AgentsPage() {
   // Fetch knowledge bases for lookup
   useEffect(() => {
     const fetchKnowledgeBases = async () => {
-      if (!hasAuth) return;
+      // Only fetch if environment is connected
+      if (!hasAuth || !activeEnv?.isConnected) return;
       
       setIsLoadingKBs(true);
       try {
@@ -1160,7 +1161,7 @@ export default function AgentsPage() {
     };
 
     fetchKnowledgeBases();
-  }, [hasAuth, activeEnv?.url, activeEnv?.type, activeEnv?.apiKey]);
+  }, [hasAuth, activeEnv?.isConnected, activeEnv?.url, activeEnv?.type, activeEnv?.apiKey]);
 
   // Create a map for knowledge base lookup by ID
   const knowledgeBasesMap = useMemo(() => {
@@ -1538,7 +1539,7 @@ export default function AgentsPage() {
   }, []);
 
   const handleBulkDelete = useCallback(async () => {
-    if (!activeEnv?.apiKey || selectedAgentIds.size === 0) return;
+    if (!activeEnv || !hasAuth || selectedAgentIds.size === 0) return;
 
     setIsBulkDeleting(true);
     const toDelete = Array.from(selectedAgentIds);
@@ -1548,12 +1549,18 @@ export default function AgentsPage() {
     for (const agentId of toDelete) {
       try {
         const agent = agents?.find((a) => a.id === agentId);
+        const headers: Record<string, string> = {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-deployment": activeEnv.type || 'local',
+        };
+        
+        if (activeEnv.apiKey) {
+          headers["x-orchestrate-apikey"] = activeEnv.apiKey;
+        }
+
         const response = await fetch(`/api/orchestrate/agents/${agentId}`, {
           method: "DELETE",
-          headers: {
-            "x-orchestrate-endpoint": activeEnv.url,
-            "x-orchestrate-apikey": activeEnv.apiKey,
-          } as HeadersInit,
+          headers: headers as HeadersInit,
         });
 
         const result = await response.json();
@@ -1593,7 +1600,7 @@ export default function AgentsPage() {
     } else {
       toast.warning(`Deleted ${successCount}, failed ${failCount}`);
     }
-  }, [activeEnv, selectedAgentIds, agents, refetch, logDelete]);
+  }, [activeEnv, hasAuth, selectedAgentIds, agents, refetch, logDelete]);
 
   // Helper to get kind badge in table
   const getKindBadgeCompact = (kind?: string) => {
@@ -1644,7 +1651,7 @@ export default function AgentsPage() {
     }
   };
 
-  if (!activeEnv?.apiKey) {
+  if (!activeEnv || !hasAuth) {
     return (
       <div className="space-y-6">
         <div>
@@ -1656,9 +1663,9 @@ export default function AgentsPage() {
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Bot className="h-12 w-12 text-muted-foreground mb-4" />
-            <h3 className="text-lg font-semibold mb-2">No API Key Set</h3>
+            <h3 className="text-lg font-semibold mb-2">No Environment Connected</h3>
             <p className="text-muted-foreground text-center mb-4 max-w-md">
-              Please set an API key for your environment to view your agents.
+              Please connect to an environment to view your agents.
             </p>
             <Button asChild>
               <a href="/dashboard/environments">Manage Environments</a>

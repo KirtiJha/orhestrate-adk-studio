@@ -1,5 +1,5 @@
 /**
- * Zustand Store for Dashboard State with Caching
+ * Zustand Store for Dashboard State with Per-Environment Caching
  */
 import { create } from "zustand";
 import type { DashboardStats, Agent, Tool, Toolkit, Connection, KnowledgeBase, ModelListEntry } from "@/types/orchestrate";
@@ -9,6 +9,7 @@ interface CacheState {
   lastFetched: number | null;
   isFetching: boolean;
   error: string | null;
+  environmentName: string | null; // Track which environment this cache belongs to
 }
 
 // Cache TTL in milliseconds (5 minutes)
@@ -64,13 +65,13 @@ interface DashboardState {
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
   
-  // Cache validators
-  isAgentsCacheValid: () => boolean;
-  isToolsCacheValid: () => boolean;
-  isToolkitsCacheValid: () => boolean;
-  isConnectionsCacheValid: () => boolean;
-  isKnowledgeBasesCacheValid: () => boolean;
-  isModelsCacheValid: () => boolean;
+  // Cache validators - now check environment
+  isAgentsCacheValid: (envName?: string) => boolean;
+  isToolsCacheValid: (envName?: string) => boolean;
+  isToolkitsCacheValid: (envName?: string) => boolean;
+  isConnectionsCacheValid: (envName?: string) => boolean;
+  isKnowledgeBasesCacheValid: (envName?: string) => boolean;
+  isModelsCacheValid: (envName?: string) => boolean;
   
   // Invalidate all caches (call on instance change)
   invalidateAllCaches: () => void;
@@ -83,6 +84,7 @@ const initialCacheState: CacheState = {
   lastFetched: null,
   isFetching: false,
   error: null,
+  environmentName: null,
 };
 
 export const useDashboardStore = create<DashboardState>((set, get) => ({
@@ -232,40 +234,47 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     }));
   },
 
-  // Cache validators
-  isAgentsCacheValid: () => {
+  // Cache validators - check both TTL and environment match
+  isAgentsCacheValid: (envName?: string) => {
     const { agentsCache } = get();
     if (!agentsCache.lastFetched) return false;
+    // If environment name provided, check it matches the cached environment
+    if (envName && agentsCache.environmentName !== envName) return false;
     return Date.now() - agentsCache.lastFetched < CACHE_TTL;
   },
 
-  isToolsCacheValid: () => {
+  isToolsCacheValid: (envName?: string) => {
     const { toolsCache } = get();
     if (!toolsCache.lastFetched) return false;
+    if (envName && toolsCache.environmentName !== envName) return false;
     return Date.now() - toolsCache.lastFetched < CACHE_TTL;
   },
 
-  isToolkitsCacheValid: () => {
+  isToolkitsCacheValid: (envName?: string) => {
     const { toolkitsCache } = get();
     if (!toolkitsCache.lastFetched) return false;
+    if (envName && toolkitsCache.environmentName !== envName) return false;
     return Date.now() - toolkitsCache.lastFetched < CACHE_TTL;
   },
 
-  isConnectionsCacheValid: () => {
+  isConnectionsCacheValid: (envName?: string) => {
     const { connectionsCache } = get();
     if (!connectionsCache.lastFetched) return false;
+    if (envName && connectionsCache.environmentName !== envName) return false;
     return Date.now() - connectionsCache.lastFetched < CACHE_TTL;
   },
 
-  isKnowledgeBasesCacheValid: () => {
+  isKnowledgeBasesCacheValid: (envName?: string) => {
     const { knowledgeBasesCache } = get();
     if (!knowledgeBasesCache.lastFetched) return false;
+    if (envName && knowledgeBasesCache.environmentName !== envName) return false;
     return Date.now() - knowledgeBasesCache.lastFetched < CACHE_TTL;
   },
 
-  isModelsCacheValid: () => {
+  isModelsCacheValid: (envName?: string) => {
     const { modelsCache } = get();
     if (!modelsCache.lastFetched) return false;
+    if (envName && modelsCache.environmentName !== envName) return false;
     return Date.now() - modelsCache.lastFetched < CACHE_TTL;
   },
 
