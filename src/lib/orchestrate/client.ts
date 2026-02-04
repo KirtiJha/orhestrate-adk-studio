@@ -1313,6 +1313,134 @@ export class OrchestrateClient {
       choices: result.choices || [],
     };
   }
+
+  /**
+   * Stream chat with an agent using the Runs API
+   * POST /v1/orchestrate/runs/stream
+   * 
+   * This provides enhanced streaming capabilities including:
+   * - Real-time token streaming
+   * - Tool call visibility
+   * - Reasoning steps
+   * - Guardrails support
+   */
+  async streamChatWithAgent(
+    agentId: string,
+    message: string,
+    options?: {
+      threadId?: string;
+      environmentId?: string;
+      llmParams?: {
+        temperature?: number;
+        maxNewTokens?: number;
+        topK?: number;
+        topP?: number;
+        decodingMethod?: 'greedy' | 'sample';
+      };
+      guardrails?: {
+        hap?: { input?: { enabled: boolean; threshold?: number }; output?: { enabled: boolean; threshold?: number } };
+        pii?: { input?: { enabled: boolean; threshold?: number }; output?: { enabled: boolean; threshold?: number } };
+        socialBias?: { input?: { enabled: boolean; threshold?: number }; output?: { enabled: boolean; threshold?: number } };
+      };
+      contextVariables?: Record<string, unknown>;
+      additionalParameters?: Record<string, unknown>;
+    }
+  ): Promise<{
+    body: ReadableStream<Uint8Array> | null;
+    threadId?: string;
+  }> {
+    const { 
+      threadId, 
+      environmentId, 
+      llmParams, 
+      guardrails, 
+      contextVariables,
+      additionalParameters 
+    } = options || {};
+
+    // Build request body per OpenAPI spec for /runs/stream
+    const requestBody: Record<string, unknown> = {
+      message: {
+        role: 'user',
+        content: [
+          {
+            response_type: 'text',
+            text: message,
+          }
+        ],
+      },
+      agent_id: agentId,
+    };
+
+    // Add thread ID if continuing a conversation
+    if (threadId) {
+      requestBody.thread_id = threadId;
+    }
+
+    // Add environment ID if specified
+    if (environmentId) {
+      requestBody.environment_id = environmentId;
+    }
+
+    // Add LLM parameters if specified
+    if (llmParams) {
+      requestBody.llm_params = {
+        temperature: llmParams.temperature,
+        max_new_tokens: llmParams.maxNewTokens,
+        top_k: llmParams.topK,
+        top_p: llmParams.topP,
+        decoding_method: llmParams.decodingMethod || 'greedy',
+      };
+    }
+
+    // Add guardrails if specified
+    if (guardrails) {
+      requestBody.guardrails = {
+        hap: guardrails.hap,
+        pii: guardrails.pii,
+        social_bias: guardrails.socialBias,
+      };
+    }
+
+    // Add context variables if specified
+    if (contextVariables) {
+      requestBody.context_variables = contextVariables;
+    }
+
+    // Add additional parameters if specified
+    if (additionalParameters) {
+      requestBody.additional_parameters = additionalParameters;
+    }
+
+    // Make the streaming request
+    const apiPrefix = this.isLocalEnvironment ? '/api' : '';
+    const url = `${this.apiEndpoint}${apiPrefix}/${API_VERSION_V1}/orchestrate/runs/stream`;
+    
+    const headers = await this.getHeaders();
+    
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(requestBody),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new OrchestrateApiError(
+        errorData.message || errorData.detail || `Streaming chat failed: HTTP ${response.status}`,
+        response.status,
+        errorData.detail,
+      );
+    }
+
+    // Extract thread ID from response headers if available
+    const responseThreadId = response.headers.get('X-IBM-THREAD-ID') || response.headers.get('x-ibm-thread-id');
+
+    return {
+      body: response.body,
+      threadId: responseThreadId || undefined,
+    };
+  }
 }
 
 /**

@@ -6,13 +6,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import {
-  Bot,
-  MessageSquare,
-  Search,
-  Loader2,
-  AlertCircle,
-} from "lucide-react";
+import { Bot, MessageSquare, Search, Loader2, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { AgentChat } from "@/components/dashboard/agent-chat";
@@ -26,6 +20,7 @@ interface Agent {
   description?: string;
   kind?: string;
   style?: string;
+  llm?: string; // Model name from API
   llmConfig?: {
     model?: string;
     temperature?: number;
@@ -95,7 +90,7 @@ export default function ChatPage() {
       (agent) =>
         agent.name.toLowerCase().includes(query) ||
         agent.displayName?.toLowerCase().includes(query) ||
-        agent.description?.toLowerCase().includes(query)
+        agent.description?.toLowerCase().includes(query),
     );
   }, [agents, searchQuery]);
 
@@ -156,32 +151,39 @@ export default function ChatPage() {
                   onClick={() => setSelectedAgent(agent)}
                   className={cn(
                     "w-full text-left p-3 rounded-lg transition-all duration-200 border",
-                    selectedAgent?.id === agent.id 
-                      ? "bg-primary/15 border-primary/40 shadow-md" 
-                      : "bg-card/50 border-transparent hover:bg-muted hover:border-border"
+                    selectedAgent?.id === agent.id
+                      ? "bg-primary/15 border-primary/40 shadow-md"
+                      : "bg-card/50 border-transparent hover:bg-muted hover:border-border",
                   )}
                 >
                   <div className="flex items-start gap-3">
-                    <div className={cn(
-                      "h-9 w-9 rounded-full flex items-center justify-center shrink-0 transition-colors",
-                      selectedAgent?.id === agent.id 
-                        ? "bg-primary text-primary-foreground" 
-                        : "bg-muted text-muted-foreground"
-                    )}>
+                    <div
+                      className={cn(
+                        "h-9 w-9 rounded-full flex items-center justify-center shrink-0 transition-colors",
+                        selectedAgent?.id === agent.id
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
                       <Bot className="h-4 w-4" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className={cn(
-                        "text-sm font-medium truncate",
-                        selectedAgent?.id === agent.id && "text-primary"
-                      )}>
+                      <p
+                        className={cn(
+                          "text-sm font-medium truncate",
+                          selectedAgent?.id === agent.id && "text-primary",
+                        )}
+                      >
                         {agent.displayName || agent.name}
                       </p>
                       <p className="text-xs text-muted-foreground truncate">
                         {agent.name}
                       </p>
                       {agent.kind && (
-                        <Badge variant="secondary" className="mt-1.5 text-[10px] px-1.5 py-0">
+                        <Badge
+                          variant="secondary"
+                          className="mt-1.5 text-[10px] px-1.5 py-0"
+                        >
                           {agent.kind}
                         </Badge>
                       )}
@@ -202,7 +204,7 @@ export default function ChatPage() {
             agentId={selectedAgent.id}
             agentName={selectedAgent.name}
             agentDisplayName={selectedAgent.displayName}
-            agentModel={selectedAgent.llmConfig?.model}
+            agentModel={selectedAgent.llm || selectedAgent.llmConfig?.model}
             className="h-full overflow-hidden"
           />
         ) : (
