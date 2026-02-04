@@ -326,23 +326,36 @@ export function ActivityLog({ maxHeight = '400px', showHeader = true }: Activity
 
 // Activity Log Sheet (for sidebar trigger)
 export function ActivityLogSheet() {
-  const { activities } = useActivityStore();
-  const recentPending = activities.filter(a => a.status === 'pending').length;
-  const recentErrors = activities.filter(a => a.status === 'error').slice(0, 5).length;
+  const { activities, markAllAsRead, getUnreadCount } = useActivityStore();
+  const [isOpen, setIsOpen] = useState(false);
+  
+  const unreadCount = getUnreadCount();
+  const pendingCount = activities.filter(a => a.status === 'pending').length;
+  
+  // Determine badge: show pending (yellow) first, then unread (red)
+  const badgeCount = pendingCount > 0 ? pendingCount : unreadCount;
+  const badgeColor = pendingCount > 0 ? 'bg-yellow-500' : 'bg-red-500';
+
+  // Mark all as read when sheet is opened
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open);
+    if (open) {
+      // Small delay to let user see the activities before marking as read
+      setTimeout(() => markAllAsRead(), 500);
+    }
+  };
 
   return (
-    <Sheet>
+    <Sheet open={isOpen} onOpenChange={handleOpenChange}>
       <SheetTrigger asChild>
         <Button variant="ghost" size="icon" className="relative">
           <History className="h-5 w-5" />
-          {recentPending > 0 && (
-            <span className="absolute -top-1 -right-1 h-4 w-4 bg-yellow-500 rounded-full text-[10px] font-bold flex items-center justify-center text-white">
-              {recentPending}
-            </span>
-          )}
-          {recentErrors > 0 && recentPending === 0 && (
-            <span className="absolute -top-1 -right-1 h-4 w-4 bg-red-500 rounded-full text-[10px] font-bold flex items-center justify-center text-white">
-              {recentErrors}
+          {badgeCount > 0 && (
+            <span className={cn(
+              "absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full text-[10px] font-bold flex items-center justify-center text-white",
+              badgeColor
+            )}>
+              {badgeCount > 99 ? '99+' : badgeCount}
             </span>
           )}
         </Button>

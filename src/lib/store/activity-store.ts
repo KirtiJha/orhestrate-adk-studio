@@ -43,6 +43,7 @@ export interface Activity {
   environment?: string;
   duration?: number; // ms
   details?: Record<string, unknown>;
+  isRead?: boolean; // Track if user has seen this activity
 }
 
 interface ActivityState {
@@ -54,12 +55,14 @@ interface ActivityState {
   updateActivity: (id: string, updates: Partial<Activity>) => void;
   clearActivities: () => void;
   removeActivity: (id: string) => void;
+  markAllAsRead: () => void;
   
   // Queries
   getRecentActivities: (count?: number) => Activity[];
   getActivitiesByType: (type: ActivityType) => Activity[];
   getActivitiesByComponent: (componentType: ComponentType) => Activity[];
   getActivitiesByStatus: (status: ActivityStatus) => Activity[];
+  getUnreadCount: () => number;
 }
 
 export const useActivityStore = create<ActivityState>()(
@@ -74,6 +77,7 @@ export const useActivityStore = create<ActivityState>()(
           ...activity,
           id,
           timestamp: new Date().toISOString(),
+          isRead: false,
         };
 
         set((state) => {
@@ -102,6 +106,12 @@ export const useActivityStore = create<ActivityState>()(
         }));
       },
 
+      markAllAsRead: () => {
+        set((state) => ({
+          activities: state.activities.map((a) => ({ ...a, isRead: true })),
+        }));
+      },
+
       getRecentActivities: (count = 20) => {
         return get().activities.slice(0, count);
       },
@@ -116,6 +126,10 @@ export const useActivityStore = create<ActivityState>()(
 
       getActivitiesByStatus: (status) => {
         return get().activities.filter((a) => a.status === status);
+      },
+
+      getUnreadCount: () => {
+        return get().activities.filter((a) => !a.isRead).length;
       },
     }),
     {
