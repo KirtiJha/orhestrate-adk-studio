@@ -42,8 +42,8 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 | **Check all resources** | Run 4+ separate commands | Single dashboard view with live counts |
 | **Switch environments** | `orchestrate env activate <name>` | One-click environment switching |
 | **Find a specific tool** | `orchestrate tools list \| grep <name>` | Real-time search with instant results |
-| **Import from repo** | Navigate + `orchestrate agents import -f` | Browse repos, select components, one-click import |
-| **Monitor sync status** | No built-in feature | Real-time sync indicators, auto-refresh |
+| **Import from repo** | Navigate + `orchestrate agents import -f` | Browse repos, select components, one-click import || **Export agent/tool** | `orchestrate agents export <id>` | One-click export with auto-dependency bundling |
+| **Test an agent** | Write test scripts or use API | Built-in chat with thread history || **Monitor sync status** | No built-in feature | Real-time sync indicators, auto-refresh |
 | **Compare configurations** | Manual file comparison | Side-by-side view in detail panels |
 
 ### Key Benefits
@@ -63,6 +63,10 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 🔍 **Powerful Search & Filters** — Find any resource instantly across your entire workspace
 
 📁 **Repository Import** — Browse local repositories and import agents, tools, toolkits with dependency resolution
+
+💬 **Agent Chat** — Test agents interactively with thread-based conversations and chat history
+
+📤 **Smart Export** — Export agents and tools with automatic dependency bundling and repository integration
 
 ---
 
@@ -114,6 +118,19 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
   - Smart dependency detection and resolution
   - Batch import with proper ordering
   - Support for agents, tools, toolkits, and connections
+
+- **💬 Agent Chat**
+  - Test agents with interactive chat interface
+  - Thread-based conversation continuity
+  - Per-agent chat history stored locally
+  - Resume previous conversations anytime
+  - View model and thread information
+
+- **📤 CLI Export**
+  - Export agents and tools with full dependency bundling
+  - Automatic CLI environment synchronization
+  - ZIP extraction with folder structure flattening
+  - Auto-add exported folder as repository
 
 ### UI/UX Features
 
@@ -183,6 +200,7 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 |---------|-------------|
 | **Dashboard** | Overview with stats, quick actions, and CLI reference |
 | **Agents** | Manage AI agents, view configurations, deploy/undeploy |
+| **Chat** | Test agents with interactive conversations and thread history |
 | **Tools** | Browse and search all available tools |
 | **Toolkits** | Explore MCP toolkits and their tools |
 | **Connections** | Manage API connections and credentials |

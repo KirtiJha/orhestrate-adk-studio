@@ -67,7 +67,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Progress } from "@/components/ui/progress";
 
 // Version info
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.2.0";
 const LAST_UPDATED = "February 2026";
 
 // Animation variants
@@ -157,6 +157,24 @@ const coreFeatures = [
     iconBg: "bg-cyan-500/10",
     iconColor: "text-cyan-500",
   },
+  {
+    icon: Play,
+    title: "Agent Chat",
+    description: "Test and interact with your agents in real-time conversations.",
+    details: ["Thread-based chats", "Chat history per agent", "Resume conversations", "Model info display"],
+    color: "from-indigo-500 to-purple-500",
+    iconBg: "bg-indigo-500/10",
+    iconColor: "text-indigo-500",
+  },
+  {
+    icon: FileCode,
+    title: "CLI Export",
+    description: "Export agents and tools with full dependency bundling via CLI.",
+    details: ["Auto-dependency resolution", "ZIP extraction & flattening", "Auto-repository integration", "Environment sync"],
+    color: "from-amber-500 to-yellow-500",
+    iconBg: "bg-amber-500/10",
+    iconColor: "text-amber-500",
+  },
 ];
 
 const additionalFeatures = [
@@ -224,7 +242,7 @@ const faqItems = [
 ];
 
 const futureFeatures = [
-  { title: "Agent Testing Console", description: "Interactive chat to test agents", status: "planned", progress: 25, icon: Play },
+  { title: "Agent Testing Console", description: "Interactive chat to test agents", status: "completed", progress: 100, icon: Play },
   { title: "Bulk Operations", description: "Multi-select and batch actions", status: "planned", progress: 15, icon: MousePointerClick },
   { title: "YAML Editor", description: "Full editor with validation", status: "in-progress", progress: 65, icon: Code2 },
   { title: "Deployment Pipelines", description: "Automated draft to live workflows", status: "planned", progress: 10, icon: Workflow },
