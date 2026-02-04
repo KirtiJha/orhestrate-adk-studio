@@ -326,7 +326,8 @@ export function ActivityLog({ maxHeight = '400px', showHeader = true }: Activity
 
 // Activity Log Sheet (for sidebar trigger)
 export function ActivityLogSheet() {
-  const { activities, markAllAsRead, getUnreadCount } = useActivityStore();
+  const activities = useActivityStore((state) => state.activities);
+  const markAllAsRead = useActivityStore((state) => state.markAllAsRead);
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   
@@ -335,7 +336,8 @@ export function ActivityLogSheet() {
     setMounted(true);
   }, []);
   
-  const unreadCount = getUnreadCount();
+  // Calculate counts reactively from activities array
+  const unreadCount = activities.filter(a => !a.isRead).length;
   const pendingCount = activities.filter(a => a.status === 'pending').length;
   
   // Determine badge: show pending (yellow) first, then unread (red)

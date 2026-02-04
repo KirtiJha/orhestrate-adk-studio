@@ -71,6 +71,12 @@ import {
 import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { useActivityStore } from "@/lib/store/activity-store";
+import { 
+  invalidateAgentsCache, 
+  invalidateToolsCache, 
+  invalidateToolkitsCache, 
+  invalidateConnectionsCache 
+} from "@/lib/hooks/use-dashboard-data";
 import { FolderBrowser, ImportWizard, DiffView } from "@/components/dashboard";
 import type { Repository, RepositoryComponent } from "@/types/orchestrate";
 
@@ -995,6 +1001,26 @@ export default function RepositoriesPage() {
         // Update the repository in the store (if update method exists)
         // For now, just clear selection
       }
+      
+      // Invalidate caches so the imported components show up immediately
+      // Import the types that were successfully imported
+      const successfulTypes = new Set(
+        results.filter(r => r.success).map(r => r.componentType)
+      );
+      
+      if (successfulTypes.has('agent')) {
+        invalidateAgentsCache();
+      }
+      if (successfulTypes.has('tool')) {
+        invalidateToolsCache();
+      }
+      if (successfulTypes.has('toolkit')) {
+        invalidateToolkitsCache();
+      }
+      if (successfulTypes.has('connection')) {
+        invalidateConnectionsCache();
+      }
+      
       clearSelection();
       setShowImportWizard(false);
       setImportingRepo(null);
