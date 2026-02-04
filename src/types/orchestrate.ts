@@ -297,6 +297,8 @@ export interface RepositoryComponent {
   // Tool-specific properties
   toolKind?: 'python' | 'openapi' | 'mcp';
   toolConnection?: string; // Connection name this tool uses
+  toolRequirementsFile?: string; // Path to requirements.txt for this tool
+  toolPackageRoot?: string; // Package root directory for Python tools with local dependencies
   
   // Agent-specific properties
   agentStyle?: string;

@@ -50,10 +50,17 @@ export interface CliToolkit {
   updatedAt?: string;
 }
 
-// Connection interface
+// Connection interface - matches CLI verbose JSON output
 export interface CliConnection {
+  connection_id?: string;
   app_id: string;
   name: string;
+  security_scheme?: string | null;
+  auth_type?: string | null;
+  environment?: string;
+  preference?: string | null;
+  credentials_entered?: boolean;
+  // Legacy fields for table parsing
   kind?: string;
   status?: string;
   environments?: Record<string, unknown>;

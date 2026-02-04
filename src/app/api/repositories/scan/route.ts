@@ -250,6 +250,113 @@ function extractToolDefinitions(content: string, fileName: string): ToolDefiniti
 }
 
 /**
+ * Find requirements.txt and package root for a Python tool
+ * 
+ * Search strategy (from the tool's directory upward to repository root):
+ * 1. Check if requirements.txt exists in the same directory as the tool
+ * 2. Check parent directories up to and including baseDir (repository root)
+ * 3. Also detect package root based on:
+ *    - Directory containing requirements.txt
+ *    - Directory containing __init__.py (Python package)
+ *    - Directory with setup.py or pyproject.toml
+ * 
+ * Supports two common structures:
+ * 
+ * A) Exported tools (requirements per tool):
+ *   tools/
+ *     tool_name/
+ *       requirements.txt    <-- Found here first
+ *       agent_ready_tools/
+ *         tool.py
+ * 
+ * B) ADK projects (requirements at root):
+ *   project/
+ *     requirements.txt      <-- Found at project root
+ *     tools/
+ *       sample_tools.py
+ */
+function findToolRequirements(
+  toolDir: string, 
+  baseDir: string
+): { requirementsFile?: string; packageRoot?: string } {
+  let currentDir = toolDir;
+  let requirementsFile: string | undefined;
+  let packageRoot: string | undefined;
+  
+  // Normalize paths for comparison
+  const normalizedBaseDir = path.resolve(baseDir);
+  
+  // Search upward for requirements.txt (including the baseDir itself)
+  while (true) {
+    const normalizedCurrentDir = path.resolve(currentDir);
+    
+    // Check if we've gone above the baseDir
+    if (!normalizedCurrentDir.startsWith(normalizedBaseDir)) {
+      break;
+    }
+    
+    const reqPath = path.join(currentDir, 'requirements.txt');
+    
+    if (fs.existsSync(reqPath)) {
+      requirementsFile = path.relative(baseDir, reqPath);
+      
+      // The directory containing requirements.txt is often the package root
+      // But for exports, the actual package root might be a subdirectory
+      const potentialPackageRoot = currentDir;
+      
+      // Check for common package indicators in subdirectories
+      try {
+        const entries = fs.readdirSync(currentDir);
+        for (const entry of entries) {
+          const entryPath = path.join(currentDir, entry);
+          try {
+            if (fs.statSync(entryPath).isDirectory() && !entry.startsWith('.') && !entry.startsWith('__')) {
+              // Check if this subdir is a Python package (has __init__.py or is named like a package)
+              const initPath = path.join(entryPath, '__init__.py');
+              if (fs.existsSync(initPath)) {
+                packageRoot = path.relative(baseDir, currentDir);
+                break;
+              }
+            }
+          } catch {
+            // Skip entries we can't stat
+          }
+        }
+      } catch {
+        // Skip if we can't read directory
+      }
+      
+      // If no subpackage found, use the requirements.txt directory
+      if (!packageRoot) {
+        packageRoot = path.relative(baseDir, potentialPackageRoot);
+      }
+      
+      break;
+    }
+    
+    // Also check for setup.py or pyproject.toml as package root indicators
+    const setupPath = path.join(currentDir, 'setup.py');
+    const pyprojectPath = path.join(currentDir, 'pyproject.toml');
+    
+    if ((fs.existsSync(setupPath) || fs.existsSync(pyprojectPath)) && !packageRoot) {
+      packageRoot = path.relative(baseDir, currentDir);
+    }
+    
+    // If we've reached baseDir, check it one more time then stop
+    if (normalizedCurrentDir === normalizedBaseDir) {
+      break;
+    }
+    
+    // Move to parent directory
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) break; // Reached filesystem root
+    currentDir = parentDir;
+  }
+  
+  return { requirementsFile, packageRoot };
+}
+
+/**
  * Scan for Python tool files
  * Supports:
  * - Single tool per file
@@ -291,6 +398,10 @@ function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
         const toolDefs = extractToolDefinitions(content, entry);
         const relativePath = path.relative(baseDir, entryPath);
         
+        // Look for requirements.txt in the same directory or parent directories
+        const toolDir = path.dirname(entryPath);
+        const { requirementsFile, packageRoot } = findToolRequirements(toolDir, baseDir);
+        
         for (const toolDef of toolDefs) {
           // Build dependencies array from connections
           const dependencies: import('@/types/orchestrate').ComponentDependency[] = 
@@ -315,10 +426,14 @@ function scanPythonTools(dir: string, baseDir: string): RepositoryComponent[] {
             status: 'available',
             toolKind: 'python',
             toolConnection: toolDef.connections[0], // Primary connection
+            toolRequirementsFile: requirementsFile, // Path to requirements.txt if found
+            toolPackageRoot: packageRoot, // Package root if tool has local dependencies
             description: toolDef.description,
             config: { 
               filePath: relativePath,
               connections: toolDef.connections,
+              requirementsFile,
+              packageRoot,
             },
             dependencies,
           });

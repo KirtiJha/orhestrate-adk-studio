@@ -38,10 +38,18 @@ export async function GET(request: NextRequest) {
       
       // Transform CLI output to match expected Connection interface
       const connections = cliConnections.map(c => ({
+        id: c.connection_id,
+        connection_id: c.connection_id,
         app_id: c.app_id,
         name: c.name || c.app_id,
-        kind: c.kind,
-        status: c.status,
+        // Map auth_type or kind to type field
+        type: c.auth_type || c.kind || c.security_scheme || undefined,
+        kind: c.auth_type || c.kind || c.security_scheme || undefined,
+        auth_type: c.auth_type || c.security_scheme || undefined,
+        environment: c.environment,
+        preference: c.preference,
+        credentials_entered: c.credentials_entered,
+        status: c.credentials_entered ? 'connected' : (c.status || 'pending'),
       }));
       
       return NextResponse.json({

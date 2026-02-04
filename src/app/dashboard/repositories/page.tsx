@@ -71,12 +71,7 @@ import {
 import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { useActivityStore } from "@/lib/store/activity-store";
-import { 
-  invalidateAgentsCache, 
-  invalidateToolsCache, 
-  invalidateToolkitsCache, 
-  invalidateConnectionsCache 
-} from "@/lib/hooks/use-dashboard-data";
+import { useDashboardData } from "@/lib/hooks/use-dashboard-data";
 import { FolderBrowser, ImportWizard, DiffView } from "@/components/dashboard";
 import type { Repository, RepositoryComponent } from "@/types/orchestrate";
 
@@ -204,7 +199,7 @@ function ComponentDetails({ component }: { component: RepositoryComponent }) {
       )}
 
       {component.type === "tool" && (
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-4 flex-wrap">
           {component.toolKind && (
             <div>
               <p className="text-xs text-muted-foreground font-medium mb-1">Kind</p>
@@ -217,6 +212,14 @@ function ComponentDetails({ component }: { component: RepositoryComponent }) {
               <Badge variant="secondary" className="text-xs">
                 <Link2 className="h-3 w-3 mr-1" />
                 {component.toolConnection}
+              </Badge>
+            </div>
+          )}
+          {component.toolRequirementsFile && (
+            <div>
+              <p className="text-xs text-muted-foreground font-medium mb-1">Requirements</p>
+              <Badge variant="outline" className="text-xs font-mono">
+                📦 {component.toolRequirementsFile.split('/').pop()}
               </Badge>
             </div>
           )}
@@ -569,12 +572,19 @@ function RepositoryCard({
               return (
                 <div key={type} className={`rounded-lg border ${config.borderColor} overflow-hidden`}>
                   {/* Section Header */}
-                  <button 
-                    type="button"
-                    className={`w-full flex items-center justify-between p-3 ${config.bgColor} hover:opacity-90 transition-opacity`}
+                  <div 
+                    role="button"
+                    tabIndex={0}
+                    className={`w-full flex items-center justify-between p-3 ${config.bgColor} hover:opacity-90 transition-opacity cursor-pointer`}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleSectionExpand(type);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleSectionExpand(type);
+                      }
                     }}
                   >
                     <div className="flex items-center gap-2">
@@ -605,7 +615,7 @@ function RepositoryCard({
                         </Button>
                       </div>
                     )}
-                  </button>
+                  </div>
 
                   {/* Section Content - Component List */}
                   {isSectionOpen && (
@@ -732,6 +742,14 @@ export default function RepositoriesPage() {
     isImporting,
     setIsImporting,
   } = useRepositoryStore();
+
+  // Get fetch functions to refresh data after import
+  const {
+    fetchAgents,
+    fetchTools,
+    fetchToolkits,
+    fetchConnections,
+  } = useDashboardData();
 
   // Activity logging
   const addActivity = useActivityStore((state) => state.addActivity);
@@ -1002,30 +1020,29 @@ export default function RepositoriesPage() {
         // For now, just clear selection
       }
       
-      // Invalidate caches so the imported components show up immediately
-      // Import the types that were successfully imported
+      // Refresh data so the imported components show up immediately
       const successfulTypes = new Set(
         results.filter(r => r.success).map(r => r.componentType)
       );
       
       if (successfulTypes.has('agent')) {
-        invalidateAgentsCache();
+        fetchAgents({ force: true });
       }
       if (successfulTypes.has('tool')) {
-        invalidateToolsCache();
+        fetchTools({ force: true });
       }
       if (successfulTypes.has('toolkit')) {
-        invalidateToolkitsCache();
+        fetchToolkits({ force: true });
       }
       if (successfulTypes.has('connection')) {
-        invalidateConnectionsCache();
+        fetchConnections({ force: true });
       }
       
       clearSelection();
       setShowImportWizard(false);
       setImportingRepo(null);
     },
-    [importingRepo, clearSelection]
+    [importingRepo, clearSelection, fetchAgents, fetchTools, fetchToolkits, fetchConnections]
   );
 
   // Toggle component selection

@@ -499,6 +499,7 @@ export default function ConnectionsPage() {
   const [selectedConnection, setSelectedConnection] = useState<ExtendedConnection | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState<string | null>(null); // Track which connection is being deleted
 
   // Sort state for table columns
   type ConnectionSortColumn = "name" | "type" | "environment" | "created";
@@ -630,10 +631,53 @@ export default function ConnectionsPage() {
     }
   }, [activeEnv]);
 
+  // Delete handler
+  const handleDelete = useCallback(async (connection: ExtendedConnection) => {
+    if (!activeEnv) return;
+
+    // Use app_id for CLI deletion (local), or id for API deletion (cloud/cpd)
+    const connectionId = connection.app_id || connection.id;
+    const displayName = connection.displayName || connection.name || connectionId;
+    
+    // Confirm deletion
+    if (!window.confirm(`Are you sure you want to delete connection "${displayName}"? This action cannot be undone.`)) {
+      return;
+    }
+
+    setIsDeleting(connectionId);
+    try {
+      const response = await fetch(`/api/orchestrate/connections/${encodeURIComponent(connectionId)}`, {
+        method: 'DELETE',
+        headers: {
+          "x-orchestrate-endpoint": activeEnv.url,
+          "x-orchestrate-apikey": activeEnv.apiKey || '',
+          "x-orchestrate-deployment": activeEnv.type || 'local',
+        } as HeadersInit,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to delete connection");
+      }
+
+      toast.success(`Connection "${displayName}" deleted successfully`);
+      
+      // Refresh the connections list
+      refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to delete connection");
+      console.error("Delete error:", error);
+    } finally {
+      setIsDeleting(null);
+    }
+  }, [activeEnv, refetch]);
+
   // Get auth type from multiple possible fields
   const getAuthType = (connection: ExtendedConnection) => {
-    return connection.security_scheme
+    return connection.auth_type  // CLI verbose output
+      || connection.security_scheme
       || connection.kind 
+      || connection.type  // API response type field
       || connection.connection_type 
       || connection.authType
       || connection.environments?.draft?.kind 
@@ -1020,9 +1064,20 @@ export default function ConnectionsPage() {
                               Test Connection
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-red-600" onClick={(e) => e.stopPropagation()}>
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Delete
+                            <DropdownMenuItem 
+                              className="text-red-600" 
+                              onClick={(e) => { 
+                                e.stopPropagation(); 
+                                handleDelete(connection); 
+                              }}
+                              disabled={isDeleting === (connection.app_id || connection.id)}
+                            >
+                              {isDeleting === (connection.app_id || connection.id) ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              ) : (
+                                <Trash2 className="mr-2 h-4 w-4" />
+                              )}
+                              {isDeleting === (connection.app_id || connection.id) ? 'Deleting...' : 'Delete'}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>

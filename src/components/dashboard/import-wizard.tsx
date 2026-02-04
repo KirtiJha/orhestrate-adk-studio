@@ -49,6 +49,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useActivityStore, ComponentType as ActivityComponentType } from "@/lib/store/activity-store";
+import { useImportStore } from "@/lib/store";
 import type {
   RepositoryComponent,
   ImportValidationResult,
@@ -259,13 +260,31 @@ export function ImportWizard({
   const [currentImportIndex, setCurrentImportIndex] = useState(0);
   // Track conflict actions: componentName -> 'replace' | 'skip'
   const [conflictActions, setConflictActions] = useState<Record<string, 'replace' | 'skip'>>({});
+  // Track current import session ID
+  const [sessionId, setSessionId] = useState<string | null>(null);
 
-  // Activity logging
+  // Activity logging (general activity log)
   const addActivity = useActivityStore((state) => state.addActivity);
+  
+  // Import history logging (dedicated import history page)
+  const startImportSession = useImportStore((state) => state.startSession);
+  const endImportSession = useImportStore((state) => state.endSession);
+  const addImportActivity = useImportStore((state) => state.addActivity);
 
   // Helper to map component type to activity component type
   const mapComponentType = (type: string): ActivityComponentType => {
     const typeMap: Record<string, ActivityComponentType> = {
+      connection: 'connection',
+      tool: 'tool',
+      toolkit: 'toolkit',
+      agent: 'agent',
+    };
+    return typeMap[type] || 'tool';
+  };
+  
+  // Helper to map to import activity component type
+  const mapImportComponentType = (type: string): 'agent' | 'tool' | 'toolkit' | 'connection' => {
+    const typeMap: Record<string, 'agent' | 'tool' | 'toolkit' | 'connection'> = {
       connection: 'connection',
       tool: 'tool',
       toolkit: 'toolkit',
@@ -282,6 +301,7 @@ export function ImportWizard({
       setImportResults([]);
       setCurrentImportIndex(0);
       setConflictActions({});
+      setSessionId(null);
     }
   }, [open]);
 
@@ -335,6 +355,10 @@ export function ImportWizard({
   const importComponent = async (component: RepositoryComponent, conflictAction?: 'replace' | 'skip'): Promise<ImportResult> => {
     const isLocalEnv = activeEnv.type === 'local' || activeEnv.url?.includes('localhost');
     const endpoint = isLocalEnv ? "/api/repositories/import-cli" : "/api/repositories/import";
+    const startTime = Date.now();
+    
+    // Get repository name from path
+    const repoName = repositoryPath.split('/').pop() || 'Unknown Repository';
     
     try {
       const response = await fetch(endpoint, {
@@ -353,8 +377,9 @@ export function ImportWizard({
       });
 
       const data = await response.json();
+      const duration = Date.now() - startTime;
       
-      // Log activity
+      // Log to general activity log
       addActivity({
         type: 'import',
         componentType: mapComponentType(component.type),
@@ -367,6 +392,23 @@ export function ImportWizard({
           repository: repositoryPath,
         },
       });
+      
+      // Log to import history
+      addImportActivity({
+        componentName: component.name,
+        componentType: mapImportComponentType(component.type),
+        componentPath: component.path,
+        repositoryName: repoName,
+        repositoryPath: repositoryPath,
+        instanceName: activeEnv.type || 'local',
+        instanceEndpoint: activeEnv.url,
+        environment: 'draft',
+        status: data.success ? 'success' : 'error',
+        message: data.message,
+        error: data.error,
+        details: data.details,
+        duration,
+      });
 
       return {
         componentName: component.name,
@@ -376,24 +418,42 @@ export function ImportWizard({
         error: data.error,
       };
     } catch (error) {
-      // Log failed activity
+      const duration = Date.now() - startTime;
+      const errorMsg = error instanceof Error ? error.message : "Import failed";
+      
+      // Log to general activity log
       addActivity({
         type: 'import',
         componentType: mapComponentType(component.type),
         componentName: component.name,
         status: 'error',
-        error: error instanceof Error ? error.message : "Import failed",
+        error: errorMsg,
         details: { 
           path: component.path,
           repository: repositoryPath,
         },
+      });
+      
+      // Log to import history
+      addImportActivity({
+        componentName: component.name,
+        componentType: mapImportComponentType(component.type),
+        componentPath: component.path,
+        repositoryName: repoName,
+        repositoryPath: repositoryPath,
+        instanceName: activeEnv.type || 'local',
+        instanceEndpoint: activeEnv.url,
+        environment: 'draft',
+        status: 'error',
+        error: errorMsg,
+        duration,
       });
 
       return {
         componentName: component.name,
         componentType: component.type,
         success: false,
-        error: error instanceof Error ? error.message : "Import failed",
+        error: errorMsg,
       };
     }
   };
@@ -409,6 +469,11 @@ export function ImportWizard({
     const importableItems = validationResult.importOrder.filter(
       (item) => item.status !== "blocked" && conflictActions[item.component.name] !== 'skip'
     );
+    
+    // Start an import session for history tracking
+    const instanceName = activeEnv.type || 'local';
+    const newSessionId = startImportSession(instanceName, activeEnv.url, importableItems.length);
+    setSessionId(newSessionId);
 
     for (let i = 0; i < importableItems.length; i++) {
       setCurrentImportIndex(i);
@@ -437,6 +502,9 @@ export function ImportWizard({
         message: `Skipped - already exists in environment`,
       });
     }
+    
+    // End the import session
+    endImportSession(newSessionId);
 
     setStep("complete");
 
@@ -455,7 +523,7 @@ export function ImportWizard({
 
     onImportComplete?.(results);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [validationResult, repositoryPath, activeEnv, onImportComplete, conflictActions]);
+  }, [validationResult, repositoryPath, activeEnv, onImportComplete, conflictActions, startImportSession, endImportSession]);
 
   // Render step content
   const renderStepContent = () => {
@@ -514,21 +582,21 @@ export function ImportWizard({
 
         return (
           <div className="space-y-4">
-            {validationResult.canImport ? (
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-green-500/5 border border-green-500/10">
-                <CheckCircle className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
-                <div className="text-xs">
-                  <p className="font-medium text-green-700 dark:text-green-400">
-                    Ready to Import
-                  </p>
-                  <p className="text-muted-foreground">
-                    All dependencies are satisfied. You can proceed with the import.
-                  </p>
+              {validationResult.canImport ? (
+                <div className="flex items-start gap-2 p-3 rounded-lg bg-green-500/5 border border-green-500/10">
+                  <CheckCircle className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                  <div className="text-xs">
+                    <p className="font-medium text-green-700 dark:text-green-400">
+                      Ready to Import
+                    </p>
+                    <p className="text-muted-foreground">
+                      All dependencies are satisfied. You can proceed with the import.
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="flex items-start gap-2 p-3 rounded-lg bg-red-500/5 border border-red-500/10">
-                <XCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
+              ) : (
+                <div className="flex items-start gap-2 p-3 rounded-lg bg-red-500/5 border border-red-500/10">
+                  <XCircle className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
                 <div className="text-xs">
                   <p className="font-medium text-red-700 dark:text-red-400">
                     Missing Dependencies
@@ -587,12 +655,12 @@ export function ImportWizard({
                   These components already exist in your environment. Choose what to do with each:
                 </p>
                 <div className="space-y-2">
-                  {validationResult.conflicts.map((conflict) => {
+                  {validationResult.conflicts.map((conflict, index) => {
                     const Icon = typeIcons[conflict.componentType as keyof typeof typeIcons];
                     const action = conflictActions[conflict.componentName];
                     return (
                       <div
-                        key={`${conflict.componentType}-${conflict.componentName}`}
+                        key={`${conflict.componentType}-${conflict.componentName}-${index}`}
                         className="flex items-center gap-3 p-2 rounded-lg bg-amber-500/5 border border-amber-500/10"
                       >
                         <div className={`p-1 rounded ${typeBgColors[conflict.componentType as keyof typeof typeBgColors]}`}>
@@ -682,71 +750,69 @@ export function ImportWizard({
             {/* Import Order Preview */}
             <div className="space-y-2">
               <h4 className="font-medium text-sm">Import Order</h4>
-              <ScrollArea className="h-[200px]">
-                <div className="space-y-2 pr-4">
-                  {validationResult.importOrder.map((item, i) => {
-                    const Icon = typeIcons[item.component.type];
-                    const conflictAction = conflictActions[item.component.name];
-                    const isSkipped = conflictAction === 'skip';
-                    const isReplacing = item.existsInEnvironment && conflictAction === 'replace';
-                    
-                    return (
-                      <div
-                        key={item.component.path}
-                        className={`flex items-start gap-3 p-2 rounded-lg ${
-                          item.status === "blocked"
-                            ? "bg-red-500/5 border border-red-500/10"
-                            : isSkipped
-                            ? "bg-muted/30 opacity-60"
-                            : item.existsInEnvironment
-                            ? "bg-amber-500/5 border border-amber-500/10"
-                            : "bg-muted/50"
-                        }`}
-                      >
-                        <span className="text-xs text-muted-foreground w-5 pt-0.5 shrink-0">
-                          {i + 1}.
-                        </span>
-                        <div className={`p-1 rounded shrink-0 ${typeBgColors[item.component.type]}`}>
-                          <Icon className={`h-3 w-3 ${typeColors[item.component.type]}`} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <span className={`text-sm block truncate ${isSkipped ? 'line-through' : ''}`}>
-                            {item.component.displayName || item.component.name}
-                          </span>
-                          {item.status === "blocked" ? (
-                            <Badge variant="destructive" className="text-xs mt-1">
-                              Blocked
-                            </Badge>
-                          ) : isSkipped ? (
-                            <Badge variant="secondary" className="text-xs mt-1">
-                              Skipped
-                            </Badge>
-                          ) : isReplacing ? (
-                            <Badge variant="outline" className="text-xs mt-1 border-amber-500/50 text-amber-600">
-                              Will Replace
-                            </Badge>
-                          ) : item.existsInEnvironment && !conflictAction ? (
-                            <Badge variant="outline" className="text-xs mt-1 border-amber-500/50 text-amber-600">
-                              ⚠️ Exists - Choose Action
-                            </Badge>
-                          ) : item.dependsOn.length > 0 ? (
-                            <span className="text-xs text-muted-foreground mt-1 block">
-                              After: {item.dependsOn.join(", ")}
-                            </span>
-                          ) : (
-                            <Badge
-                              variant="secondary"
-                              className="text-xs mt-1 bg-green-500/10 text-green-600"
-                            >
-                              Ready
-                            </Badge>
-                          )}
-                        </div>
+              <div className="space-y-2">
+                {validationResult.importOrder.map((item, i) => {
+                  const Icon = typeIcons[item.component.type];
+                  const conflictAction = conflictActions[item.component.name];
+                  const isSkipped = conflictAction === 'skip';
+                  const isReplacing = item.existsInEnvironment && conflictAction === 'replace';
+                  
+                  return (
+                    <div
+                      key={item.component.path}
+                      className={`flex items-start gap-3 p-2 rounded-lg ${
+                        item.status === "blocked"
+                          ? "bg-red-500/5 border border-red-500/10"
+                          : isSkipped
+                          ? "bg-muted/30 opacity-60"
+                          : item.existsInEnvironment
+                          ? "bg-amber-500/5 border border-amber-500/10"
+                          : "bg-muted/50"
+                      }`}
+                    >
+                      <span className="text-xs text-muted-foreground w-5 pt-0.5 shrink-0">
+                        {i + 1}.
+                      </span>
+                      <div className={`p-1 rounded shrink-0 ${typeBgColors[item.component.type]}`}>
+                        <Icon className={`h-3 w-3 ${typeColors[item.component.type]}`} />
                       </div>
-                    );
-                  })}
-                </div>
-              </ScrollArea>
+                      <div className="flex-1 min-w-0">
+                        <span className={`text-sm block truncate ${isSkipped ? 'line-through' : ''}`}>
+                          {item.component.displayName || item.component.name}
+                        </span>
+                        {item.status === "blocked" ? (
+                          <Badge variant="destructive" className="text-xs mt-1">
+                            Blocked
+                          </Badge>
+                        ) : isSkipped ? (
+                          <Badge variant="secondary" className="text-xs mt-1">
+                            Skipped
+                          </Badge>
+                        ) : isReplacing ? (
+                          <Badge variant="outline" className="text-xs mt-1 border-amber-500/50 text-amber-600">
+                            Will Replace
+                          </Badge>
+                        ) : item.existsInEnvironment && !conflictAction ? (
+                          <Badge variant="outline" className="text-xs mt-1 border-amber-500/50 text-amber-600">
+                            ⚠️ Exists - Choose Action
+                          </Badge>
+                        ) : item.dependsOn.length > 0 ? (
+                          <span className="text-xs text-muted-foreground mt-1 block">
+                            After: {item.dependsOn.join(", ")}
+                          </span>
+                        ) : (
+                          <Badge
+                            variant="secondary"
+                            className="text-xs mt-1 bg-green-500/10 text-green-600"
+                          >
+                            Ready
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         );
@@ -970,8 +1036,8 @@ export function ImportWizard({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
+      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+        <DialogHeader className="shrink-0">
           <DialogTitle>Import Components</DialogTitle>
           <DialogDescription>
             {step === "review" && "Review and validate components before importing"}
@@ -981,9 +1047,9 @@ export function ImportWizard({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="py-4">{renderStepContent()}</div>
+        <div className="flex-1 overflow-y-auto py-4 min-h-0">{renderStepContent()}</div>
 
-        <DialogFooter>{renderFooter()}</DialogFooter>
+        <DialogFooter className="shrink-0">{renderFooter()}</DialogFooter>
       </DialogContent>
     </Dialog>
   );

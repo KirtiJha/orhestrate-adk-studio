@@ -34,7 +34,13 @@ const execAsync = promisify(exec);
 // Logger utility
 const log = {
   info: (msg: string) => console.log(`[Import-CLI] ${msg}`),
-  error: (msg: string, error?: unknown) => console.error(`[Import-CLI] ${msg}`, error),
+  error: (msg: string, error?: unknown) => {
+    if (error !== undefined) {
+      console.error(`[Import-CLI] ${msg}`, error);
+    } else {
+      console.error(`[Import-CLI] ${msg}`);
+    }
+  },
   warn: (msg: string) => console.warn(`[Import-CLI] ${msg}`),
 };
 
@@ -340,6 +346,12 @@ async function importAgentCli(
 
 /**
  * Import a tool via CLI
+ * 
+ * For Python tools that require connections (expected_credentials), we need to pass
+ * the --app-id flag. The app_id can come from:
+ * 1. component.toolConnection - direct connection reference
+ * 2. component.dependencies - connection dependencies
+ * 3. The tool's Python file (parsed for expected_credentials)
  */
 async function importToolCli(
   component: RepositoryComponent,
@@ -360,9 +372,256 @@ async function importToolCli(
   }
 
   const toolKind = component.toolKind || 'python';
+  
+  // Collect app_ids for connections this tool needs
+  const appIds: string[] = [];
+  
+  // Check component.toolConnection
+  if (component.toolConnection) {
+    appIds.push(component.toolConnection);
+  }
+  
+  // Check component.dependencies for connection types
+  if (component.dependencies && component.dependencies.length > 0) {
+    for (const dep of component.dependencies) {
+      if (dep.type === 'connection' && dep.name) {
+        appIds.push(dep.name);
+      }
+    }
+  }
+  
+  // For Python tools, try to parse the file to find expected_credentials references
+  if (toolKind === 'python' && appIds.length === 0) {
+    try {
+      const toolContent = fs.readFileSync(cleanToolPath, 'utf-8');
+      const toolDir = path.dirname(cleanToolPath);
+      
+      // Look for common patterns like:
+      // @tool(expected_credentials=ORACLE_HCM_CONNECTIONS)
+      // expected_credentials=[ExpectedCredentials(app_id="...")]
+      // app_id=published_app_id("oracle_hcm_basic")
+      // app_id="some_connection"
+      
+      // Pattern 1: app_id="xxx" or app_id='xxx'
+      const appIdMatches = toolContent.matchAll(/app_id\s*=\s*["']([^"']+)["']/g);
+      for (const match of appIdMatches) {
+        if (match[1] && !appIds.includes(match[1])) {
+          appIds.push(match[1]);
+        }
+      }
+      
+      // Pattern 2: published_app_id("xxx") - extracts the base app_id
+      const publishedMatches = toolContent.matchAll(/published_app_id\s*\(\s*["']([^"']+)["']/g);
+      for (const match of publishedMatches) {
+        if (match[1] && !appIds.includes(match[1])) {
+          appIds.push(match[1]);
+        }
+      }
+      
+      // Pattern 3: Look for imported connection constants like ORACLE_HCM_CONNECTIONS
+      // and search for them in related Python files
+      const connectionConstantMatch = toolContent.match(/expected_credentials\s*=\s*([A-Z_]+CONNECTIONS)/);
+      if (connectionConstantMatch && appIds.length === 0) {
+        const constantName = connectionConstantMatch[1];
+        log.info(`Found connection constant reference: ${constantName}`);
+        
+        // Search for tool_credentials.py or similar files that might define this constant
+        const searchDirs = [toolDir];
+        let currentDir = toolDir;
+        // Search up to 5 levels up to find the file
+        for (let i = 0; i < 5; i++) {
+          currentDir = path.dirname(currentDir);
+          if (!currentDir || currentDir === repositoryPath) break;
+          searchDirs.push(currentDir);
+        }
+        
+        // Also check common locations for credentials files
+        const credFilenames = ['tool_credentials.py', 'credentials.py', 'connections.py'];
+        
+        for (const dir of searchDirs) {
+          for (const filename of credFilenames) {
+            const credFilePath = path.join(dir, filename);
+            if (fs.existsSync(credFilePath)) {
+              try {
+                const credContent = fs.readFileSync(credFilePath, 'utf-8');
+                
+                // Look for the constant definition and extract app_ids
+                // Pattern: CONSTANT_NAME = [...ExpectedCredentials(app_id=published_app_id("xxx")...)]
+                const constantRegex = new RegExp(`${constantName}\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm');
+                const constMatch = credContent.match(constantRegex);
+                
+                if (constMatch) {
+                  log.info(`Found ${constantName} definition in ${credFilePath}`);
+                  const constDef = constMatch[1];
+                  
+                  // Extract published_app_id("xxx") values
+                  const pubIdMatches = constDef.matchAll(/published_app_id\s*\(\s*["']([^"']+)["']/g);
+                  for (const m of pubIdMatches) {
+                    if (m[1] && !appIds.includes(m[1])) {
+                      appIds.push(m[1]);
+                      log.info(`Extracted app_id from ${constantName}: ${m[1]}`);
+                    }
+                  }
+                  
+                  // Also check for direct app_id="xxx" values
+                  const directIdMatches = constDef.matchAll(/app_id\s*=\s*["']([^"']+)["']/g);
+                  for (const m of directIdMatches) {
+                    if (m[1] && !appIds.includes(m[1])) {
+                      appIds.push(m[1]);
+                      log.info(`Extracted direct app_id from ${constantName}: ${m[1]}`);
+                    }
+                  }
+                }
+              } catch {
+                // Ignore file read errors
+              }
+            }
+          }
+          
+          // Also recursively search for tool_credentials.py in utils subdirectory
+          const utilsDir = path.join(dir, 'utils');
+          if (fs.existsSync(utilsDir)) {
+            for (const filename of credFilenames) {
+              const credFilePath = path.join(utilsDir, filename);
+              if (fs.existsSync(credFilePath)) {
+                try {
+                  const credContent = fs.readFileSync(credFilePath, 'utf-8');
+                  const constantRegex = new RegExp(`${constantName}\\s*=\\s*\\[([\\s\\S]*?)\\]`, 'm');
+                  const constMatch = credContent.match(constantRegex);
+                  
+                  if (constMatch) {
+                    log.info(`Found ${constantName} definition in ${credFilePath}`);
+                    const constDef = constMatch[1];
+                    
+                    const pubIdMatches = constDef.matchAll(/published_app_id\s*\(\s*["']([^"']+)["']/g);
+                    for (const m of pubIdMatches) {
+                      if (m[1] && !appIds.includes(m[1])) {
+                        appIds.push(m[1]);
+                        log.info(`Extracted app_id from ${constantName}: ${m[1]}`);
+                      }
+                    }
+                  }
+                } catch {
+                  // Ignore file read errors
+                }
+              }
+            }
+          }
+        }
+      }
+      
+      // Note: We don't add IBM-suffixed versions here - local ADK uses base app_ids only
+      // The suffix is only needed for SaaS environments
+    } catch (readError) {
+      log.warn(`Could not parse tool file for app_ids: ${readError}`);
+    }
+  }
+
+  // Check for requirements.txt file
+  // Priority: 1) component.toolRequirementsFile  2) Look in tool directory  3) Look in parent dirs
+  let requirementsFile: string | undefined = component.toolRequirementsFile;
+  let packageRoot: string | undefined = component.toolPackageRoot;
+  
+  if (!requirementsFile) {
+    // Try to find requirements.txt relative to the tool
+    const toolDir = path.dirname(cleanToolPath);
+    
+    // Check in the tool's directory
+    const localReqPath = path.join(toolDir, 'requirements.txt');
+    if (fs.existsSync(localReqPath)) {
+      requirementsFile = localReqPath;
+      packageRoot = toolDir;
+    } else {
+      // Search up to 3 parent directories
+      let searchDir = toolDir;
+      for (let i = 0; i < 3; i++) {
+        searchDir = path.dirname(searchDir);
+        if (!searchDir || searchDir === repositoryPath) break;
+        
+        const parentReqPath = path.join(searchDir, 'requirements.txt');
+        if (fs.existsSync(parentReqPath)) {
+          requirementsFile = parentReqPath;
+          packageRoot = searchDir;
+          break;
+        }
+      }
+    }
+  } else {
+    // Convert relative path to absolute
+    requirementsFile = path.join(repositoryPath, requirementsFile);
+    if (packageRoot) {
+      packageRoot = path.join(repositoryPath, packageRoot);
+    }
+    
+    // Verify the file exists
+    if (!fs.existsSync(requirementsFile)) {
+      log.warn(`Requirements file not found: ${requirementsFile}`);
+      requirementsFile = undefined;
+      packageRoot = undefined;
+    }
+  }
 
   try {
-    const command = `orchestrate tools import -k ${toolKind} -f "${cleanToolPath}"`;
+    // Build the command with optional flags
+    let command = `orchestrate tools import -k ${toolKind} -f "${cleanToolPath}"`;
+    
+    // Add --requirements-file flag if we found one
+    if (requirementsFile && fs.existsSync(requirementsFile)) {
+      command += ` -r "${requirementsFile}"`;
+      log.info(`Using requirements file: ${requirementsFile}`);
+    }
+    
+    // Add --package-root flag if we have a package root
+    // This is needed for tools that have local imports (like agent_ready_tools)
+    if (packageRoot && fs.existsSync(packageRoot)) {
+      command += ` -p "${packageRoot}"`;
+      log.info(`Using package root: ${packageRoot}`);
+    }
+    
+    // Ensure required connections are configured before importing the tool
+    // The Import Wizard imports connections first, but they may not be configured for draft environment
+    // Skip IBM-suffixed versions for local ADK - they're only used in SaaS
+    const IBM_SUFFIX = '_ibm_184bdbd3';
+    const uniqueAppIds = [...new Set(appIds)].filter(id => !id.endsWith(IBM_SUFFIX));
+    
+    for (const appId of uniqueAppIds) {
+      // Infer auth type from the app_id name
+      let inferredKind = 'basic'; // default
+      const appIdLower = appId.toLowerCase();
+      if (appIdLower.includes('oauth')) {
+        if (appIdLower.includes('client_cred') || appIdLower.includes('client_credentials')) {
+          inferredKind = 'oauth_auth_client_credentials_flow';
+        } else if (appIdLower.includes('on_behalf') || appIdLower.includes('onbehalf')) {
+          inferredKind = 'oauth_auth_on_behalf_of_flow';
+        } else {
+          inferredKind = 'oauth_auth_code_flow';
+        }
+      } else if (appIdLower.includes('bearer')) {
+        inferredKind = 'bearer';
+      } else if (appIdLower.includes('api_key') || appIdLower.includes('apikey')) {
+        inferredKind = 'api_key';
+      } else if (appIdLower.includes('key_value') || appIdLower.includes('keyvalue')) {
+        inferredKind = 'key_value';
+      } else if (appIdLower.includes('basic')) {
+        inferredKind = 'basic';
+      }
+      
+      // Configure the connection for draft environment (in case import didn't fully configure it)
+      try {
+        await execAsync(`orchestrate connections configure -a "${appId}" --env draft --type team --kind ${inferredKind}`, { timeout: 15000 });
+        log.info(`Connection "${appId}" configured with kind: ${inferredKind}`);
+      } catch (configError) {
+        const configErrMsg = configError instanceof Error ? configError.message : '';
+        // If already configured or other non-fatal error, continue
+        if (!configErrMsg.includes('already configured')) {
+          log.warn(`Could not configure connection "${appId}": ${configErrMsg}`);
+        }
+      }
+      
+      // Add the app-id flag
+      command += ` -a "${appId}"`;
+    }
+    
     log.info(`Executing: ${command}`);
     
     const { stdout, stderr } = await execAsync(command, { timeout: 60000 });
@@ -378,10 +637,58 @@ async function importToolCli(
       message: `Tool "${component.name}" imported successfully via CLI`,
       componentName: component.name,
       componentType: 'tool',
-      details: { stdout, toolPath: cleanToolPath, toolKind },
+      details: { 
+        stdout, 
+        toolPath: cleanToolPath, 
+        toolKind, 
+        appIds: uniqueAppIds,
+        requirementsFile: requirementsFile || undefined,
+        packageRoot: packageRoot || undefined,
+      },
     };
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+    const execError = error as { stdout?: string; stderr?: string; message?: string };
+    const errorMsg = execError.stderr || execError.stdout || execError.message || 'Unknown error';
+    
+    // Check if error is about missing app-id - provide better guidance
+    if (errorMsg.includes('requires an app-id') || errorMsg.includes('--app-id')) {
+      // Extract the required app_id from error message
+      const appIdMatch = errorMsg.match(/requires an app-id ['"]?([^'".\s]+)/);
+      const requiredAppId = appIdMatch ? appIdMatch[1] : 'unknown';
+      
+      log.error(`Tool "${component.name}" requires connection app-id "${requiredAppId}" but it was not provided or doesn't exist`);
+      
+      return {
+        success: false,
+        message: `Tool "${component.name}" requires connection "${requiredAppId}"`,
+        componentName: component.name,
+        componentType: 'tool',
+        error: `This tool requires a connection with app_id "${requiredAppId}". Please import the connection first, then retry importing this tool.`,
+        details: {
+          requiredConnection: requiredAppId,
+          hint: 'Import the required connection before importing this tool',
+        },
+      };
+    }
+    
+    // Check for Python module import errors
+    if (errorMsg.includes('No module named') || errorMsg.includes('ModuleNotFoundError')) {
+      const moduleMatch = errorMsg.match(/No module named ['"]?([^'"]+)/);
+      const missingModule = moduleMatch ? moduleMatch[1] : 'unknown';
+      
+      return {
+        success: false,
+        message: `Tool "${component.name}" has missing Python dependencies`,
+        componentName: component.name,
+        componentType: 'tool',
+        error: `Python module "${missingModule}" is not installed. Install it with: pip install ${missingModule}`,
+        details: {
+          missingModule,
+          hint: `Install the missing module: pip install ${missingModule}`,
+        },
+      };
+    }
+    
     log.error(`Failed to import tool "${component.name}":`, error);
     
     return {
@@ -449,8 +756,13 @@ async function importToolkitCli(
 
 /**
  * Import a connection via CLI
- * Note: Connection import might not be directly supported via CLI
- * Connections are typically configured via orchestrate connections add
+ * 
+ * The CLI has two approaches for connections:
+ * 1. `orchestrate connections import -f <file>` - requires properly formatted YAML with environments
+ * 2. `orchestrate connections add -a <app_id>` - creates a connection by app_id (recommended fallback)
+ * 
+ * Exported connections often have `environments: {}` which causes import to fail.
+ * We try import first, then fall back to add + configure.
  */
 async function importConnectionCli(
   component: RepositoryComponent,
@@ -469,50 +781,177 @@ async function importConnectionCli(
     };
   }
 
-  // Connection import via CLI may vary - try the import command if available
+  // Read the YAML to extract app_id and check environments
+  let appId = component.name;
+  // 'connection' is not a valid CLI kind - it's just a generic YAML type marker
+  // We need to infer the actual auth type from app_id or environment config
+  let connectionKind = component.connectionKind && component.connectionKind !== 'connection' 
+    ? component.connectionKind 
+    : '';
+  let hasEnvironments = false;
+  
   try {
-    // Some versions may support: orchestrate connections import -f <file>
-    // If not, we return success as connections often need manual setup
-    const command = `orchestrate connections import -f "${configPath}"`;
-    log.info(`Attempting: ${command}`);
+    const yamlContent = fs.readFileSync(configPath, 'utf-8');
+    const lines = yamlContent.split('\n');
     
-    const { stdout, stderr } = await execAsync(command, { timeout: 60000 });
-    
-    if (stderr && !stderr.includes('WARNING')) {
-      log.warn(`Connection import stderr: ${stderr}`);
+    for (const line of lines) {
+      const appIdMatch = line.match(/^app_id:\s*(.+)$/);
+      if (appIdMatch) {
+        appId = appIdMatch[1].trim();
+      }
+      // Skip kind: connection - it's not a valid CLI auth type
+      const kindMatch = line.match(/^kind:\s*(.+)$/);
+      if (kindMatch && kindMatch[1].trim() !== 'connection') {
+        connectionKind = kindMatch[1].trim();
+      }
+      // Check if environments has actual content
+      const envMatch = line.match(/^environments:\s*(\{.*\})?$/);
+      if (envMatch) {
+        hasEnvironments = envMatch[1] !== '{}' && envMatch[1] !== undefined;
+      }
+      // Also check for draft/live entries and extract kind if present
+      if (line.match(/^\s+draft:/) || line.match(/^\s+live:/)) {
+        hasEnvironments = true;
+      }
+      // Try to extract kind from environment config (more specific than top-level kind)
+      const envKindMatch = line.match(/^\s+kind:\s*(.+)$/);
+      if (envKindMatch && envKindMatch[1].trim() !== 'connection') {
+        // Environment-level kind overrides top-level kind
+        connectionKind = envKindMatch[1].trim();
+      }
     }
+  } catch (readError) {
+    log.warn(`Could not read connection YAML: ${readError}`);
+  }
+  
+  // If no valid kind found or kind is still 'connection', infer from app_id name
+  if (!connectionKind || connectionKind === 'connection') {
+    const appIdLower = appId.toLowerCase();
+    if (appIdLower.includes('basic')) {
+      connectionKind = 'basic';
+    } else if (appIdLower.includes('key_value') || appIdLower.includes('keyvalue')) {
+      connectionKind = 'key_value';
+    } else if (appIdLower.includes('bearer')) {
+      connectionKind = 'bearer';
+    } else if (appIdLower.includes('api_key') || appIdLower.includes('apikey')) {
+      connectionKind = 'api_key';
+    } else if (appIdLower.includes('oauth')) {
+      if (appIdLower.includes('client_cred')) {
+        connectionKind = 'oauth_auth_client_credentials_flow';
+      } else if (appIdLower.includes('auth_code')) {
+        connectionKind = 'oauth_auth_code_flow';
+      } else {
+        connectionKind = 'oauth_auth_code_flow';
+      }
+    } else {
+      connectionKind = 'key_value'; // Default fallback
+    }
+    log.info(`Inferred connection kind "${connectionKind}" from app_id "${appId}"`);
+  }
+
+  // Try import first if we have proper environments
+  if (hasEnvironments) {
+    try {
+      const command = `orchestrate connections import -f "${configPath}"`;
+      log.info(`Attempting: ${command}`);
+      
+      const { stdout, stderr } = await execAsync(command, { timeout: 60000 });
+      
+      if (stderr && !stderr.includes('WARNING')) {
+        log.warn(`Connection import stderr: ${stderr}`);
+      }
+      
+      log.info(`Connection import stdout: ${stdout}`);
+      
+      return {
+        success: true,
+        message: `Connection "${appId}" imported successfully via CLI`,
+        componentName: component.name,
+        componentType: 'connection',
+        details: { stdout, configPath, method: 'import' },
+      };
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+      log.warn(`Connection import failed, will try add method: ${errorMsg}`);
+      // Fall through to add method
+    }
+  }
+
+  // Fallback: Use `orchestrate connections add` to create the connection
+  try {
+    // For local environments, exported connections often have IBM suffix (e.g., oracle_hcm_basic_ibm_184bdbd3)
+    // But tools use published_app_id() which returns the base name in local ADK (e.g., oracle_hcm_basic)
+    // So for local, we ONLY create the base version - the suffixed version is not needed
+    const IBM_SUFFIX = '_ibm_184bdbd3';
+    const isIbmSuffixed = appId.endsWith(IBM_SUFFIX);
+    const baseAppId = isIbmSuffixed ? appId.slice(0, -IBM_SUFFIX.length) : appId;
     
-    log.info(`Connection import stdout: ${stdout}`);
+    // For local ADK, only create the base version (skip suffixed versions entirely)
+    const effectiveAppId = baseAppId;
+    log.info(`Using connections add for "${effectiveAppId}"${isIbmSuffixed ? ` (converted from "${appId}")` : ''}`);
+    
+    // Step 1: Add the connection with the base app_id
+    const addCommand = `orchestrate connections add -a "${effectiveAppId}"`;
+    log.info(`Executing: ${addCommand}`);
+    
+    try {
+      const { stdout: addStdout } = await execAsync(addCommand, { timeout: 30000 });
+      log.info(`Connection add stdout: ${addStdout}`);
+    } catch (addError) {
+      const addErrorMsg = addError instanceof Error ? addError.message : '';
+      // If connection already exists, that's OK - we can configure it
+      if (!addErrorMsg.includes('already exists') && !addErrorMsg.includes('already registered')) {
+        throw addError;
+      }
+      log.info(`Connection "${effectiveAppId}" already exists, will configure it`);
+    }
+
+    // Step 2: Configure the connection for draft environment
+    // Map our connection kinds to CLI kinds
+    const cliKindMap: Record<string, string> = {
+      'basic_auth': 'basic',
+      'bearer_token': 'bearer',
+      'api_key': 'api_key',
+      'key_value': 'key_value',
+      'oauth2_auth_code': 'oauth2_auth_code',
+      'oauth2_client_creds': 'oauth2_client_creds',
+    };
+    const cliKind = cliKindMap[connectionKind] || connectionKind;
+    
+    const configureCommand = `orchestrate connections configure -a "${effectiveAppId}" --env draft --type team --kind ${cliKind}`;
+    log.info(`Executing: ${configureCommand}`);
+    
+    try {
+      const { stdout: configStdout } = await execAsync(configureCommand, { timeout: 30000 });
+      log.info(`Connection configure stdout: ${configStdout}`);
+    } catch (configError) {
+      // Configuration errors - log the full error for debugging
+      const configErrMsg = configError instanceof Error ? configError.message : String(configError);
+      log.warn(`Connection configure warning for "${effectiveAppId}": ${configErrMsg}`);
+      // Try to continue anyway - connection exists, just may not be fully configured
+    }
     
     return {
       success: true,
-      message: `Connection "${component.name}" imported successfully via CLI`,
+      message: `Connection "${effectiveAppId}" created successfully.${isIbmSuffixed ? ` (Converted from IBM-suffixed "${appId}")` : ''} Note: Credentials must be set manually.`,
       componentName: component.name,
       componentType: 'connection',
-      details: { stdout, configPath },
+      details: { 
+        appId: effectiveAppId,
+        originalAppId: isIbmSuffixed ? appId : undefined,
+        kind: cliKind,
+        method: 'add',
+        note: 'Use orchestrate connections set-credentials to set credentials',
+        configPath,
+      },
     };
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : 'Unknown error';
-    
-    // If CLI doesn't support connection import, return partial success
-    if (errorMsg.includes('not a command') || errorMsg.includes('unknown command')) {
-      return {
-        success: true,
-        message: `Connection "${component.name}" config file exists. Manual configuration may be required.`,
-        componentName: component.name,
-        componentType: 'connection',
-        details: { 
-          note: 'CLI connection import not available. Use orchestrate connections add to configure.',
-          configPath,
-        },
-      };
-    }
-    
-    log.error(`Failed to import connection "${component.name}":`, error);
+    log.error(`Failed to add connection "${appId}":`, error);
     
     return {
       success: false,
-      message: `Failed to import connection "${component.name}"`,
+      message: `Failed to create connection "${appId}"`,
       componentName: component.name,
       componentType: 'connection',
       error: errorMsg,
