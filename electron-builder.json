@@ -19,15 +19,20 @@
     "releaseType": "release"
   },
   "files": [
-    ".next/standalone/**/*",
-    "!.next/standalone/**/dist-electron/**",
-    "!.next/standalone/**/.git/**",
-    "!.next/standalone/**/node_modules/.cache/**",
-    "!.next/standalone/**/build/**",
-    "!.next/standalone/**/*.dmg",
-    "!.next/standalone/**/*.zip",
-    "!.next/standalone/**/*.exe",
-    "!.next/standalone/**/*.AppImage",
+    {
+      "from": ".next/standalone",
+      "to": ".next/standalone",
+      "filter": [
+        "**/*",
+        "!**/dist-electron/**",
+        "!**/.git/**",
+        "!**/.cache/**",
+        "!**/*.dmg",
+        "!**/*.zip",
+        "!**/*.exe",
+        "!**/*.AppImage"
+      ]
+    },
     "electron/**/*",
     "package.json"
   ],
