@@ -2,16 +2,16 @@
 
 # 🚀 Orchestrate ADK Studio
 
-### A Modern Visual Interface for Managing Your IBM watsonx Orchestrate AI Agents, Tools, and Workflows
+### A Cross-Platform Desktop App for Managing Your IBM watsonx Orchestrate AI Agents, Tools, and Workflows
 
-[![Next.js](https://img.shields.io/badge/Next.js-15-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
+[![Electron](https://img.shields.io/badge/Electron-40-47848f?style=for-the-badge&logo=electron)](https://www.electronjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-4.0-38bdf8?style=for-the-badge&logo=tailwindcss)](https://tailwindcss.com/)
-[![React](https://img.shields.io/badge/React-19-61dafb?style=for-the-badge&logo=react)](https://react.dev/)
+[![Platforms](https://img.shields.io/badge/Platforms-macOS%20|%20Windows%20|%20Linux-green?style=for-the-badge)]()
 
-*Transform your IBM watsonx Orchestrate development experience with a powerful, intuitive dashboard*
+*A native desktop experience for IBM watsonx Orchestrate development*
 
-[Features](#-features) • [Quick Start](#-quick-start) • [Usage](#-usage) • [CLI vs Dashboard](#-why-use-the-dashboard) • [Roadmap](#-roadmap)
+[Features](#-features) • [Download](#-download) • [Quick Start](#-quick-start) • [Usage](#-usage) • [Development](#-development)
 
 </div>
 
@@ -27,7 +27,7 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 - **Difficult to compare** — Hard to see configurations side-by-side across environments
 - **Not collaborative** — Team members need CLI expertise to contribute
 
-**Orchestrate ADK Studio bridges this gap** by providing a visual, intuitive interface while preserving all the power of the underlying CLI.
+**Orchestrate ADK Studio bridges this gap** as a native desktop application that provides a visual, intuitive interface while preserving all the power of the underlying CLI. Available for macOS, Windows, and Linux.
 
 ---
 
@@ -148,16 +148,39 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 
 ---
 
+## � Download
+
+### Pre-built Binaries
+
+Download the latest release for your platform:
+
+| Platform | Download |
+|----------|----------|
+| **macOS** (Apple Silicon & Intel) | [Orchestrate ADK Studio.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases) |
+| **Windows** | [Orchestrate ADK Studio Setup.exe](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases) |
+| **Linux** | [Orchestrate ADK Studio.AppImage](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases) |
+
+---
+
 ## 🚀 Quick Start
 
-### Prerequisites
+### Option 1: Run the Desktop App
+
+1. Download and install the app for your platform (see above)
+2. Launch **Orchestrate ADK Studio**
+3. Navigate to **Environments** and add your Orchestrate instance
+4. Start managing your agents, tools, and workflows!
+
+### Option 2: Run from Source (Development)
+
+#### Prerequisites
 
 - **Node.js** 18.x or higher
 - **npm**, **yarn**, **pnpm**, or **bun**
 - **IBM watsonx Orchestrate** environment with API access
 - **ADK CLI** (optional, for advanced operations)
 
-### Installation
+#### Installation
 
 1. **Clone the repository**
    ```bash
@@ -168,25 +191,22 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 2. **Install dependencies**
    ```bash
    npm install
-   # or
-   yarn install
-   # or
-   pnpm install
    ```
 
-3. **Start the development server**
+3. **Start the desktop app in development mode**
+   ```bash
+   npm run electron:dev
+   ```
+
+   Or run as a web app:
    ```bash
    npm run dev
-   ```
-
-4. **Open your browser**
-   ```
-   http://localhost:3000
+   # Open http://localhost:3000
    ```
 
 ### First-Time Setup
 
-1. Navigate to **Environments** from the sidebar
+1. Launch the app and navigate to **Environments** from the sidebar
 2. Click **Add Environment** and enter:
    - **Name**: A friendly name (e.g., "Local Dev", "Production")
    - **URL**: Your Orchestrate API endpoint
@@ -261,7 +281,8 @@ orchestrate-adk-studio/
 
 | Technology | Purpose |
 |------------|---------|
-| **Next.js 15** | React framework with App Router |
+| **Electron 40** | Cross-platform desktop framework |
+| **Next.js 16** | React framework with App Router |
 | **React 19** | UI library with Server Components |
 | **TypeScript** | Type-safe development |
 | **Tailwind CSS 4** | Utility-first styling |
@@ -269,6 +290,25 @@ orchestrate-adk-studio/
 | **Zustand** | Lightweight state management |
 | **Framer Motion** | Smooth animations |
 | **Lucide React** | Beautiful icons |
+
+---
+
+## 📦 Building for Distribution
+
+### Build the Desktop App
+
+```bash
+# Build for your current platform
+npm run electron:build
+
+# Build for all platforms (requires platform-specific tools)
+npm run electron:build -- --mac --win --linux
+```
+
+Built applications will be in the `dist/` folder:
+- **macOS**: `.dmg` installer and `.app` bundle
+- **Windows**: `.exe` installer (NSIS)
+- **Linux**: `.AppImage` and `.deb` packages
 
 ---
 
@@ -348,6 +388,8 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 <div align="center">
 
 **Built with ❤️ for the IBM watsonx Orchestrate community**
+
+*A native desktop experience powered by Electron + Next.js*
 
 [Report Bug](https://github.ibm.com/kirtijha/orchestrate-adk-studio/issues) • [Request Feature](https://github.ibm.com/kirtijha/orchestrate-adk-studio/issues) • [Discussions](https://github.ibm.com/kirtijha/orchestrate-adk-studio/discussions)
 

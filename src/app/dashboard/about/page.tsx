@@ -68,6 +68,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 // Version info
 const APP_VERSION = "1.2.0";
 const LAST_UPDATED = "February 2026";
+const APP_TYPE = "Desktop App";
 
 // Animation variants
 const containerVariants = {
@@ -195,6 +196,7 @@ const additionalFeatures = [
 ];
 
 const techStack = [
+  { name: "Electron", description: "Desktop framework", icon: "🖥️", color: "from-cyan-500 to-teal-600" },
   { name: "Next.js 16", description: "React framework", icon: "⚡", color: "from-gray-700 to-gray-900" },
   { name: "React 19", description: "UI library", icon: "⚛️", color: "from-blue-400 to-blue-600" },
   { name: "TypeScript", description: "Type safety", icon: "📘", color: "from-blue-600 to-blue-800" },
@@ -371,7 +373,7 @@ export default function AboutPage() {
               variants={itemVariants}
               className="text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed"
             >
-              A powerful visual interface for managing IBM watsonx Orchestrate 
+              A cross-platform desktop application for managing IBM watsonx Orchestrate 
               agents, tools, toolkits, and connections with modern UI/UX
             </motion.p>
 
@@ -395,7 +397,7 @@ export default function AboutPage() {
               <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
                 <Badge variant="secondary" className="gap-1.5 px-3 py-1.5 text-sm">
                   <Monitor className="h-3.5 w-3.5" />
-                  Local Development
+                  {APP_TYPE}
                 </Badge>
               </motion.div>
             </motion.div>
@@ -454,10 +456,10 @@ export default function AboutPage() {
                     <div className="space-y-4">
                       <p className="text-lg text-muted-foreground leading-relaxed">
                         The <span className="font-semibold text-foreground">Orchestrate ADK Studio</span> is 
-                        a web-based control plane for IBM watsonx Orchestrate that complements the Agent Development Kit (ADK) CLI.
+                        a cross-platform desktop application for IBM watsonx Orchestrate that complements the Agent Development Kit (ADK) CLI.
                       </p>
                       <p className="text-muted-foreground leading-relaxed">
-                        Run it locally for a rich, interactive experience across environments. It uses the same 
+                        Built with Electron, it runs natively on macOS, Windows, and Linux. It uses the same 
                         REST APIs as the CLI while adding powerful workflows like repository import, component 
                         transfer between environments, activity logs, and guided validation.
                       </p>
@@ -785,11 +787,11 @@ export default function AboutPage() {
                     <CardContent className="p-8">
                       <div className="space-y-6">
                         {[
-                          { step: 1, title: "Prerequisites", content: ["Node.js 18+", "npm or yarn", "IBM watsonx Orchestrate access", "API key"], color: "from-blue-500 to-cyan-500" },
-                          { step: 2, title: "Clone & Install", code: "npm install", color: "from-violet-500 to-purple-500" },
-                          { step: 3, title: "Start Server", code: "npm run dev", color: "from-emerald-500 to-green-500" },
-                          { step: 4, title: "Open Browser", content: ["http://localhost:3000"], color: "from-amber-500 to-orange-500" },
-                          { step: 5, title: "Connect", content: ["Add your environment", "Enter API credentials"], color: "from-rose-500 to-pink-500" },
+                          { step: 1, title: "Download", content: ["Get the installer for your platform", "macOS, Windows, or Linux"], color: "from-blue-500 to-cyan-500" },
+                          { step: 2, title: "Install", content: ["Run the installer (.dmg, .exe, or .AppImage)", "Follow platform-specific instructions"], color: "from-violet-500 to-purple-500" },
+                          { step: 3, title: "Launch App", content: ["Open Orchestrate ADK Studio", "App opens in its own window"], color: "from-emerald-500 to-green-500" },
+                          { step: 4, title: "Add Environment", content: ["Go to Environments page", "Click 'Add Environment'"], color: "from-amber-500 to-orange-500" },
+                          { step: 5, title: "Connect", content: ["Enter API URL and credentials", "Start managing your agents!"], color: "from-rose-500 to-pink-500" },
                         ].map((item, index) => (
                           <motion.div
                             key={item.step}
