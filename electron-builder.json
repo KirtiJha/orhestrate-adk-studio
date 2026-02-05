@@ -3,6 +3,9 @@
   "productName": "Orchestrate ADK Studio",
   "copyright": "Copyright © 2026 IBM",
   "asar": true,
+  "asarUnpack": [
+    ".next/standalone/**/*"
+  ],
   "directories": {
     "output": "dist-electron",
     "buildResources": "build"
@@ -17,8 +20,14 @@
   },
   "files": [
     ".next/standalone/**/*",
-    ".next/static/**/*",
-    "public/**/*",
+    "!.next/standalone/**/dist-electron/**",
+    "!.next/standalone/**/.git/**",
+    "!.next/standalone/**/node_modules/.cache/**",
+    "!.next/standalone/**/build/**",
+    "!.next/standalone/**/*.dmg",
+    "!.next/standalone/**/*.zip",
+    "!.next/standalone/**/*.exe",
+    "!.next/standalone/**/*.AppImage",
     "electron/**/*",
     "package.json"
   ],

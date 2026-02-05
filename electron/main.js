@@ -1,26 +1,34 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { app, BrowserWindow, Menu, shell, nativeImage, dialog } = require('electron');
 const path = require('path');
-const { spawn } = require('child_process');
-const { autoUpdater } = require('electron-updater');
+const { fork } = require('child_process');
+const http = require('http');
 
 // Keep a global reference of the window object
 let mainWindow;
-let nextServer;
+let serverProcess = null;
 const isDev = process.env.NODE_ENV === 'development';
 const PORT = process.env.PORT || 3000;
 
 // App info
 const APP_NAME = 'Orchestrate ADK Studio';
 
-// Configure auto-updater
-autoUpdater.autoDownload = false;
-autoUpdater.autoInstallOnAppQuit = true;
+// Auto-updater (only in production builds)
+let autoUpdater;
+if (!isDev) {
+  try {
+    autoUpdater = require('electron-updater').autoUpdater;
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = true;
+  } catch (e) {
+    console.log('Auto-updater not available:', e.message);
+  }
+}
 
 // Auto-updater event handlers
 function setupAutoUpdater() {
-  if (isDev) {
-    console.log('Auto-updater disabled in development mode');
+  if (isDev || !autoUpdater) {
+    console.log('Auto-updater disabled');
     return;
   }
 
@@ -29,7 +37,6 @@ function setupAutoUpdater() {
     console.log('Update check failed:', err.message);
   });
 
-  // Update available
   autoUpdater.on('update-available', (info) => {
     dialog.showMessageBox(mainWindow, {
       type: 'info',
@@ -46,12 +53,10 @@ function setupAutoUpdater() {
     });
   });
 
-  // Update not available
   autoUpdater.on('update-not-available', () => {
     console.log('App is up to date');
   });
 
-  // Download progress
   autoUpdater.on('download-progress', (progressObj) => {
     const percent = Math.round(progressObj.percent);
     if (mainWindow) {
@@ -60,7 +65,6 @@ function setupAutoUpdater() {
     }
   });
 
-  // Update downloaded
   autoUpdater.on('update-downloaded', (info) => {
     if (mainWindow) {
       mainWindow.setProgressBar(-1);
@@ -82,15 +86,13 @@ function setupAutoUpdater() {
     });
   });
 
-  // Error handling
   autoUpdater.on('error', (err) => {
     console.error('Auto-updater error:', err.message);
   });
 }
 
-// Function to manually check for updates (from menu)
 function checkForUpdates() {
-  if (isDev) {
+  if (isDev || !autoUpdater) {
     dialog.showMessageBox(mainWindow, {
       type: 'info',
       title: 'Development Mode',
@@ -122,7 +124,6 @@ function getIconPath() {
   if (isDev) {
     return path.join(__dirname, '../public/icon.png');
   }
-  // In production, use the build icon
   if (process.platform === 'darwin') {
     return path.join(__dirname, '../build/icon.icns');
   } else if (process.platform === 'win32') {
@@ -131,8 +132,26 @@ function getIconPath() {
   return path.join(__dirname, '../build/icon.png');
 }
 
+// Check if server is running
+function checkServerHealth(retries = 30) {
+  return new Promise((resolve) => {
+    const check = (attempt) => {
+      http.get(`http://localhost:${PORT}/api/health`, () => {
+        resolve(true);
+      }).on('error', () => {
+        if (attempt < retries) {
+          setTimeout(() => check(attempt + 1), 500);
+        } else {
+          // Even if health check fails, try to load anyway
+          resolve(true);
+        }
+      });
+    };
+    check(0);
+  });
+}
+
 function createWindow() {
-  // Create app icon
   const iconPath = getIconPath();
   let appIcon;
   try {
@@ -141,7 +160,6 @@ function createWindow() {
     console.warn('Could not load app icon:', e);
   }
 
-  // Create the browser window
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -158,53 +176,50 @@ function createWindow() {
     show: false,
   });
 
-  // Set dock icon on macOS
   if (process.platform === 'darwin' && appIcon) {
     app.dock.setIcon(appIcon);
   }
 
-  // Show window when ready
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+    if (mainWindow) {
+      mainWindow.show();
+    }
   });
 
-  // Load the app
   const url = `http://localhost:${PORT}`;
   
-  // Wait for server then load
   const loadApp = () => {
-    mainWindow.loadURL(url).catch(() => {
-      // Retry after 1 second if server not ready
-      setTimeout(loadApp, 1000);
+    if (!mainWindow) return;
+    
+    mainWindow.loadURL(url).catch((err) => {
+      console.log('Server not ready, retrying...', err.message);
+      if (mainWindow) {
+        setTimeout(loadApp, 1000);
+      }
     });
   };
 
   if (isDev) {
     loadApp();
-    // Open DevTools in development
     mainWindow.webContents.openDevTools();
   } else {
     loadApp();
   }
 
-  // Handle external links
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
   });
 
-  // Cleanup on close
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
-// Create application menu
 function createMenu() {
   const isMac = process.platform === 'darwin';
 
   const template = [
-    // App menu (macOS only)
     ...(isMac ? [{
       label: APP_NAME,
       submenu: [
@@ -229,8 +244,6 @@ function createMenu() {
         { role: 'quit' }
       ]
     }] : []),
-
-    // File menu
     {
       label: 'File',
       submenu: [
@@ -256,8 +269,6 @@ function createMenu() {
         isMac ? { role: 'close' } : { role: 'quit' }
       ]
     },
-
-    // Edit menu
     {
       label: 'Edit',
       submenu: [
@@ -270,8 +281,6 @@ function createMenu() {
         { role: 'selectAll' }
       ]
     },
-
-    // View menu
     {
       label: 'View',
       submenu: [
@@ -279,70 +288,48 @@ function createMenu() {
           label: 'Dashboard',
           accelerator: 'CmdOrCtrl+1',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard`);
           }
         },
         {
           label: 'Agents',
           accelerator: 'CmdOrCtrl+2',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/agents`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard/agents`);
           }
         },
         {
           label: 'Tools',
           accelerator: 'CmdOrCtrl+3',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/tools`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard/tools`);
           }
         },
         {
           label: 'Toolkits',
           accelerator: 'CmdOrCtrl+4',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/toolkits`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard/toolkits`);
           }
         },
         {
           label: 'Connections',
           accelerator: 'CmdOrCtrl+5',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/connections`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard/connections`);
           }
         },
         { type: 'separator' },
         {
           label: 'Transfer',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/transfer`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard/transfer`);
           }
         },
         {
           label: 'Environments',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/environments`);
-            }
-          }
-        },
-        {
-          label: 'Activity',
-          click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/settings`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard/environments`);
           }
         },
         { type: 'separator' },
@@ -357,8 +344,6 @@ function createMenu() {
         { role: 'togglefullscreen' }
       ]
     },
-
-    // Window menu
     {
       label: 'Window',
       submenu: [
@@ -374,25 +359,19 @@ function createMenu() {
         ])
       ]
     },
-
-    // Help menu
     {
       label: 'Help',
       submenu: [
         {
           label: 'About Orchestrate ADK Studio',
           click: () => {
-            if (mainWindow) {
-              mainWindow.loadURL(`http://localhost:${PORT}/dashboard/about`);
-            }
+            if (mainWindow) mainWindow.loadURL(`http://localhost:${PORT}/dashboard/about`);
           }
         },
         { type: 'separator' },
         {
           label: 'Check for Updates...',
-          click: () => {
-            checkForUpdates();
-          }
+          click: () => checkForUpdates()
         },
         { type: 'separator' },
         {
@@ -426,41 +405,95 @@ function createMenu() {
 function startNextServer() {
   return new Promise((resolve, reject) => {
     if (isDev) {
-      // In dev, assume next dev is running externally
+      console.log('Development mode - expecting external Next.js server');
       resolve();
       return;
     }
 
-    const serverPath = path.join(__dirname, '../.next/standalone/server.js');
+    const fs = require('fs');
+    const appPath = app.getAppPath();
+    const resourcesPath = path.dirname(appPath);
     
-    nextServer = spawn('node', [serverPath], {
-      cwd: path.join(__dirname, '..'),
+    // The standalone server is unpacked from asar
+    const unpackedPath = appPath.replace('app.asar', 'app.asar.unpacked');
+    const standaloneDir = path.join(unpackedPath, '.next/standalone/orchestrate-adk-dashboard');
+    const serverPath = path.join(standaloneDir, 'server.js');
+    
+    console.log('=== Starting Next.js Server ===');
+    console.log('App path:', appPath);
+    console.log('Resources path:', resourcesPath);
+    console.log('Standalone dir:', standaloneDir);
+    console.log('Server path:', serverPath);
+    
+    // Check if server.js exists
+    if (!fs.existsSync(serverPath)) {
+      const error = new Error(`Server not found at: ${serverPath}`);
+      console.error(error.message);
+      reject(error);
+      return;
+    }
+
+    // Copy static files to the standalone directory
+    const staticSrc = path.join(resourcesPath, '.next/static');
+    const publicSrc = path.join(resourcesPath, 'public');
+    const staticDest = path.join(standaloneDir, '.next/static');
+    const publicDest = path.join(standaloneDir, 'public');
+
+    try {
+      if (fs.existsSync(staticSrc)) {
+        if (!fs.existsSync(staticDest)) {
+          console.log('Copying static files...');
+          fs.cpSync(staticSrc, staticDest, { recursive: true });
+        }
+      }
+      if (fs.existsSync(publicSrc)) {
+        if (!fs.existsSync(publicDest)) {
+          console.log('Copying public files...');
+          fs.cpSync(publicSrc, publicDest, { recursive: true });
+        }
+      }
+    } catch (err) {
+      console.warn('Could not copy static files:', err.message);
+    }
+
+    // Use fork to run the server (uses Electron's Node)
+    console.log('Forking Next.js server process...');
+    
+    serverProcess = fork(serverPath, [], {
+      cwd: standaloneDir,
       env: {
         ...process.env,
         PORT: PORT.toString(),
         NODE_ENV: 'production',
+        HOSTNAME: 'localhost',
       },
-      stdio: 'pipe',
+      stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
     });
 
-    nextServer.stdout.on('data', (data) => {
-      console.log(`Next.js: ${data}`);
-      if (data.toString().includes('Ready') || data.toString().includes('started')) {
-        resolve();
-      }
+    serverProcess.stdout.on('data', (data) => {
+      console.log(`[Next.js] ${data.toString().trim()}`);
     });
 
-    nextServer.stderr.on('data', (data) => {
-      console.error(`Next.js Error: ${data}`);
+    serverProcess.stderr.on('data', (data) => {
+      console.error(`[Next.js Error] ${data.toString().trim()}`);
     });
 
-    nextServer.on('error', (err) => {
-      console.error('Failed to start Next.js server:', err);
+    serverProcess.on('error', (err) => {
+      console.error('Server process error:', err);
       reject(err);
     });
 
-    // Resolve after timeout as fallback
-    setTimeout(resolve, 3000);
+    serverProcess.on('exit', (code) => {
+      console.log(`Server process exited with code ${code}`);
+      serverProcess = null;
+    });
+
+    // Wait for server to be ready
+    console.log('Waiting for server to be ready...');
+    checkServerHealth().then(() => {
+      console.log('Server is ready!');
+      resolve();
+    }).catch(reject);
   });
 }
 
@@ -472,11 +505,10 @@ app.whenReady().then(async () => {
     await startNextServer();
   } catch (err) {
     console.error('Server start error:', err);
+    dialog.showErrorBox('Server Error', `Failed to start the application server: ${err.message}`);
   }
   
   createWindow();
-  
-  // Setup auto-updater after window is created
   setupAutoUpdater();
 
   app.on('activate', () => {
@@ -493,9 +525,17 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  // Kill the Next.js server
-  if (nextServer) {
-    nextServer.kill();
+  if (serverProcess) {
+    console.log('Killing Next.js server...');
+    serverProcess.kill();
+    serverProcess = null;
+  }
+});
+
+app.on('will-quit', () => {
+  if (serverProcess) {
+    serverProcess.kill();
+    serverProcess = null;
   }
 });
 
