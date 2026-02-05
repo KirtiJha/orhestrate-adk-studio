@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Electron build output
+/dist-electron
+/build/*.png
+/build/*.icns
+/build/*.ico
+/build/icons/
+!/build/README.md

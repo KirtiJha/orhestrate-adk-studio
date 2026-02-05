@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell, nativeImage } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 
@@ -12,7 +12,30 @@ const PORT = process.env.PORT || 3000;
 // App info
 const APP_NAME = 'Orchestrate ADK Studio';
 
+// Get icon path based on environment
+function getIconPath() {
+  if (isDev) {
+    return path.join(__dirname, '../public/icon.png');
+  }
+  // In production, use the build icon
+  if (process.platform === 'darwin') {
+    return path.join(__dirname, '../build/icon.icns');
+  } else if (process.platform === 'win32') {
+    return path.join(__dirname, '../build/icon.ico');
+  }
+  return path.join(__dirname, '../build/icon.png');
+}
+
 function createWindow() {
+  // Create app icon
+  const iconPath = getIconPath();
+  let appIcon;
+  try {
+    appIcon = nativeImage.createFromPath(iconPath);
+  } catch (e) {
+    console.warn('Could not load app icon:', e);
+  }
+
   // Create the browser window
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -20,7 +43,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 700,
     title: APP_NAME,
-    icon: path.join(__dirname, '../public/icon.png'),
+    icon: appIcon,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -29,6 +52,11 @@ function createWindow() {
     backgroundColor: '#0a0a0a',
     show: false,
   });
+
+  // Set dock icon on macOS
+  if (process.platform === 'darwin' && appIcon) {
+    app.dock.setIcon(appIcon);
+  }
 
   // Show window when ready
   mainWindow.once('ready-to-show', () => {

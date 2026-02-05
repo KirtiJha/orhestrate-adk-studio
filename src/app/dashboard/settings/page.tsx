@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect } from 'react';
 import {
   Moon,
   Sun,
@@ -9,7 +9,11 @@ import {
   RefreshCw,
   Info,
   ExternalLink,
-  Terminal,
+  RotateCcw,
+  Activity,
+  ArrowLeftRight,
+  Shield,
+  Sparkles,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
@@ -31,34 +35,43 @@ import {
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
+import { useAppSettingsStore } from '@/lib/store';
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [refreshInterval, setRefreshInterval] = useState('30');
-  const [showCLIHints, setShowCLIHints] = useState(true);
-  const [confirmActions, setConfirmActions] = useState(true);
+  const { settings, updateSettings, resetSettings } = useAppSettingsStore();
 
-  const handleSaveSettings = () => {
-    // TODO: Persist settings to localStorage or backend
-    toast.success('Settings saved successfully');
+  const handleResetSettings = () => {
+    resetSettings();
+    toast.success('Settings reset to defaults');
   };
+
+  // Auto-save on settings change
+  useEffect(() => {
+    // Settings are auto-persisted by zustand
+  }, [settings]);
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-        <p className="text-muted-foreground mt-2">
-          Configure your dashboard preferences
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+          <p className="text-muted-foreground mt-2">
+            Configure your dashboard preferences
+          </p>
+        </div>
+        <Button variant="outline" onClick={handleResetSettings}>
+          <RotateCcw className="mr-2 h-4 w-4" />
+          Reset to Defaults
+        </Button>
       </div>
 
       {/* Appearance */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Sun className="h-5 w-5" />
+            <Sparkles className="h-5 w-5" />
             Appearance
           </CardTitle>
           <CardDescription>
@@ -99,6 +112,21 @@ export default function SettingsPage() {
               </SelectContent>
             </Select>
           </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label>Compact mode</Label>
+              <p className="text-sm text-muted-foreground">
+                Use smaller spacing and font sizes
+              </p>
+            </div>
+            <Switch 
+              checked={settings.compactMode} 
+              onCheckedChange={(checked) => updateSettings({ compactMode: checked })} 
+            />
+          </div>
         </CardContent>
       </Card>
 
@@ -121,7 +149,10 @@ export default function SettingsPage() {
                 Automatically refresh data from Orchestrate
               </p>
             </div>
-            <Switch checked={autoRefresh} onCheckedChange={setAutoRefresh} />
+            <Switch 
+              checked={settings.autoRefreshEnabled} 
+              onCheckedChange={(checked) => updateSettings({ autoRefreshEnabled: checked })} 
+            />
           </div>
 
           <Separator />
@@ -130,21 +161,21 @@ export default function SettingsPage() {
             <div className="space-y-0.5">
               <Label>Refresh interval</Label>
               <p className="text-sm text-muted-foreground">
-                How often to refresh data (in seconds)
+                How often to refresh data
               </p>
             </div>
             <Select
-              value={refreshInterval}
-              onValueChange={setRefreshInterval}
-              disabled={!autoRefresh}
+              value={settings.autoRefreshInterval.toString()}
+              onValueChange={(value) => updateSettings({ autoRefreshInterval: parseInt(value) })}
+              disabled={!settings.autoRefreshEnabled}
             >
               <SelectTrigger className="w-[140px]">
                 <SelectValue placeholder="Interval" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="15">15 seconds</SelectItem>
                 <SelectItem value="30">30 seconds</SelectItem>
                 <SelectItem value="60">1 minute</SelectItem>
+                <SelectItem value="120">2 minutes</SelectItem>
                 <SelectItem value="300">5 minutes</SelectItem>
               </SelectContent>
             </Select>
@@ -152,38 +183,150 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* CLI Integration */}
+      {/* Transfer Settings */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Terminal className="h-5 w-5" />
-            CLI Integration
+            <ArrowLeftRight className="h-5 w-5" />
+            Transfer
           </CardTitle>
           <CardDescription>
-            Settings related to Orchestrate CLI commands
+            Settings for environment transfers
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="flex items-center justify-between">
             <div className="space-y-0.5">
-              <Label>Show CLI hints</Label>
+              <Label>Validate before transfer</Label>
               <p className="text-sm text-muted-foreground">
-                Display equivalent CLI commands on each page
+                Always run validation before transferring components
               </p>
             </div>
-            <Switch checked={showCLIHints} onCheckedChange={setShowCLIHints} />
+            <Switch 
+              checked={settings.defaultTransferValidation} 
+              onCheckedChange={(checked) => updateSettings({ defaultTransferValidation: checked })} 
+            />
           </div>
 
           <Separator />
 
           <div className="flex items-center justify-between">
             <div className="space-y-0.5">
-              <Label>Confirm destructive actions</Label>
+              <Label>Keep transfer history</Label>
               <p className="text-sm text-muted-foreground">
-                Show confirmation dialog before deleting items
+                Save transfer history for audit purposes
               </p>
             </div>
-            <Switch checked={confirmActions} onCheckedChange={setConfirmActions} />
+            <Switch 
+              checked={settings.keepTransferHistory} 
+              onCheckedChange={(checked) => updateSettings({ keepTransferHistory: checked })} 
+            />
+          </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label>Max history items</Label>
+              <p className="text-sm text-muted-foreground">
+                Maximum transfer sessions to keep
+              </p>
+            </div>
+            <Select
+              value={settings.maxTransferHistoryItems.toString()}
+              onValueChange={(value) => updateSettings({ maxTransferHistoryItems: parseInt(value) })}
+              disabled={!settings.keepTransferHistory}
+            >
+              <SelectTrigger className="w-[140px]">
+                <SelectValue placeholder="Max items" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="25">25 items</SelectItem>
+                <SelectItem value="50">50 items</SelectItem>
+                <SelectItem value="100">100 items</SelectItem>
+                <SelectItem value="200">200 items</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Activity & Logging */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Activity className="h-5 w-5" />
+            Activity & Logging
+          </CardTitle>
+          <CardDescription>
+            Control activity tracking and logs
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label>Enable activity log</Label>
+              <p className="text-sm text-muted-foreground">
+                Track imports, transfers, and other operations
+              </p>
+            </div>
+            <Switch 
+              checked={settings.activityLogEnabled} 
+              onCheckedChange={(checked) => updateSettings({ activityLogEnabled: checked })} 
+            />
+          </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label>Max activity items</Label>
+              <p className="text-sm text-muted-foreground">
+                Maximum activity entries to keep
+              </p>
+            </div>
+            <Select
+              value={settings.maxActivityLogItems.toString()}
+              onValueChange={(value) => updateSettings({ maxActivityLogItems: parseInt(value) })}
+              disabled={!settings.activityLogEnabled}
+            >
+              <SelectTrigger className="w-[140px]">
+                <SelectValue placeholder="Max items" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="50">50 items</SelectItem>
+                <SelectItem value="100">100 items</SelectItem>
+                <SelectItem value="200">200 items</SelectItem>
+                <SelectItem value="500">500 items</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Behavior */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Shield className="h-5 w-5" />
+            Safety & Behavior
+          </CardTitle>
+          <CardDescription>
+            Control confirmations and safety features
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label>Confirm destructive actions</Label>
+              <p className="text-sm text-muted-foreground">
+                Show confirmation before deleting or undeploying
+              </p>
+            </div>
+            <Switch 
+              checked={settings.confirmDestructiveActions} 
+              onCheckedChange={(checked) => updateSettings({ confirmDestructiveActions: checked })} 
+            />
           </div>
         </CardContent>
       </Card>
@@ -208,14 +351,13 @@ export default function SettingsPage() {
 
           <div className="space-y-2 text-sm">
             <p className="text-muted-foreground">
-              A visual management interface for IBM watsonx Orchestrate ADK.
-              Manage your agents, tools, toolkits, and connections without
-              memorizing CLI commands.
+              Unified dashboard for IBM watsonx Orchestrate—build, import, and 
+              transfer agents and tools across environments.
             </p>
             <div className="flex gap-4 pt-2">
               <Button variant="link" className="h-auto p-0" asChild>
                 <a
-                  href="https://www.ibm.com/products/watsonx-orchestrate"
+                  href="https://www.ibm.com/docs/en/watsonx/watson-orchestrate"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -225,12 +367,12 @@ export default function SettingsPage() {
               </Button>
               <Button variant="link" className="h-auto p-0" asChild>
                 <a
-                  href="https://github.com/ibm/watsonx-orchestrate"
+                  href="https://github.com/IBM/watson-orchestrate-developer-toolkit"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <ExternalLink className="mr-1 h-3 w-3" />
-                  GitHub
+                  ADK GitHub
                 </a>
               </Button>
             </div>
@@ -238,12 +380,10 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* Save Button */}
-      <div className="flex justify-end">
-        <Button onClick={handleSaveSettings}>
-          <Save className="mr-2 h-4 w-4" />
-          Save Settings
-        </Button>
+      {/* Auto-save indicator */}
+      <div className="flex justify-center text-sm text-muted-foreground">
+        <Save className="mr-2 h-4 w-4" />
+        Settings are saved automatically
       </div>
     </div>
   );
