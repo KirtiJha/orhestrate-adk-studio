@@ -454,15 +454,15 @@ export default function AboutPage() {
                     <div className="space-y-4">
                       <p className="text-lg text-muted-foreground leading-relaxed">
                         The <span className="font-semibold text-foreground">Orchestrate ADK Studio</span> is 
-                        a web-based GUI that complements the IBM watsonx Orchestrate Agent Development Kit (ADK) CLI.
+                        a web-based control plane for IBM watsonx Orchestrate that complements the Agent Development Kit (ADK) CLI.
                       </p>
                       <p className="text-muted-foreground leading-relaxed">
-                        Run it locally on your machine for a rich, interactive experience working with your 
-                        Orchestrate instances. It uses the same REST APIs as the CLI, providing equivalent 
-                        functionality with better visualization.
+                        Run it locally for a rich, interactive experience across environments. It uses the same 
+                        REST APIs as the CLI while adding powerful workflows like repository import, component 
+                        transfer between environments, activity logs, and guided validation.
                       </p>
                       <div className="flex flex-wrap gap-2 pt-2">
-                        {["Visual Interface", "Local Development", "API Compatible", "Modern UI"].map((tag) => (
+                        {["Multi-Environment", "Import & Export", "Environment Transfer", "Activity Logs"].map((tag) => (
                           <motion.span 
                             key={tag}
                             whileHover={{ scale: 1.05 }}
