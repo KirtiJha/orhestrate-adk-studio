@@ -808,23 +808,14 @@ export default function AboutPage() {
                             </motion.div>
                             <div className="flex-1 min-w-0">
                               <h4 className="font-semibold text-base leading-10">{item.title}</h4>
-                              {item.code ? (
-                                <motion.code 
-                                  className="block text-sm bg-muted px-4 py-3 rounded-lg font-mono mt-1"
-                                  whileHover={{ scale: 1.02 }}
-                                >
-                                  {item.code}
-                                </motion.code>
-                              ) : (
-                                <ul className="text-sm text-muted-foreground space-y-1.5 mt-1">
-                                  {item.content?.map((c) => (
-                                    <li key={c} className="flex items-center gap-2">
-                                      <CheckCircle2 className="h-3.5 w-3.5 text-green-500 flex-shrink-0" />
-                                      {c}
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
+                              <ul className="text-sm text-muted-foreground space-y-1.5 mt-1">
+                                {item.content.map((c) => (
+                                  <li key={c} className="flex items-center gap-2">
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-green-500 flex-shrink-0" />
+                                    {c}
+                                  </li>
+                                ))}
+                              </ul>
                             </div>
                           </motion.div>
                         ))}

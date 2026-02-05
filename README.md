@@ -293,22 +293,85 @@ orchestrate-adk-studio/
 
 ---
 
-## 📦 Building for Distribution
+## 📦 Building & Distribution
 
 ### Build the Desktop App
 
 ```bash
-# Build for your current platform
+# Build for macOS (both Intel and Apple Silicon)
 npm run electron:build
 
-# Build for all platforms (requires platform-specific tools)
-npm run electron:build -- --mac --win --linux
+# The installers will be in dist-electron/
 ```
 
-Built applications will be in the `dist/` folder:
-- **macOS**: `.dmg` installer and `.app` bundle
-- **Windows**: `.exe` installer (NSIS)
-- **Linux**: `.AppImage` and `.deb` packages
+### Build Output
+
+| File | Platform | Description |
+|------|----------|-------------|
+| `Orchestrate ADK Studio-x.x.x-arm64.dmg` | macOS Apple Silicon | DMG installer for M1/M2/M3 Macs |
+| `Orchestrate ADK Studio-x.x.x.dmg` | macOS Intel | DMG installer for Intel Macs |
+| `*.zip` | macOS | ZIP archive (for auto-updates) |
+| `*.blockmap` | macOS | Delta update files |
+
+### Sharing the Installer
+
+#### Option 1: GitHub Releases (Recommended)
+```bash
+# Tag the release
+git tag -a v1.0.0 -m "Release v1.0.0"
+git push origin v1.0.0
+
+# Upload .dmg files to GitHub Releases via web UI
+```
+
+#### Option 2: Direct File Sharing
+Upload the `.dmg` files to Google Drive, Dropbox, IBM Box, or internal file servers.
+
+#### Option 3: Internal Artifact Repository  
+Upload to Artifactory, Nexus, or similar internal artifact repository.
+
+### Repackaging After Updates
+
+```bash
+# 1. Make your code changes
+
+# 2. Update version in package.json
+npm version patch   # 1.0.0 → 1.0.1 (bug fixes)
+npm version minor   # 1.0.0 → 1.1.0 (new features)
+npm version major   # 1.0.0 → 2.0.0 (breaking changes)
+
+# 3. Rebuild the installer
+npm run electron:build
+
+# 4. New installers in dist-electron/
+```
+
+### Auto-Update Options
+
+| Method | Complexity | Best For |
+|--------|------------|----------|
+| **Manual download** | Low | Internal teams, early stage |
+| **GitHub Releases** | Medium | Open source, small teams |
+| **electron-updater + S3** | High | Production apps, enterprise |
+
+The app is pre-configured for `electron-updater`. To enable auto-updates:
+
+1. Set up a release server (GitHub Releases or S3 bucket)
+2. Add the publish URL to `electron-builder.json`
+3. Users will receive update notifications automatically
+
+### Building for Other Platforms
+
+```bash
+# Windows (requires Windows or Wine on macOS/Linux)
+npm run electron:build -- --win
+
+# Linux (requires Linux or Docker)
+npm run electron:build -- --linux
+
+# All platforms
+npm run electron:build -- --mac --win --linux
+```
 
 ---
 
