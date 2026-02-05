@@ -17,6 +17,8 @@
     "electron:build:mac": "npm run icons && npm run build && electron-builder --mac",
     "electron:build:win": "npm run icons && npm run build && electron-builder --win",
     "electron:build:linux": "npm run icons && npm run build && electron-builder --linux",
+    "electron:publish": "npm run icons && npm run build && electron-builder --publish always",
+    "electron:publish:mac": "npm run icons && npm run build && electron-builder --mac --publish always",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
@@ -41,6 +43,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^4.1.0",
+    "electron-updater": "^6.7.3",
     "framer-motion": "^12.29.3",
     "js-yaml": "^4.1.1",
     "lucide-react": "^0.563.0",

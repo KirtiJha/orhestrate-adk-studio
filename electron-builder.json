@@ -7,6 +7,14 @@
     "output": "dist-electron",
     "buildResources": "build"
   },
+  "publish": {
+    "provider": "github",
+    "owner": "kirtijha",
+    "repo": "orchestrate-adk-studio",
+    "host": "github.ibm.com",
+    "protocol": "https",
+    "releaseType": "release"
+  },
   "files": [
     ".next/standalone/**/*",
     ".next/static/**/*",

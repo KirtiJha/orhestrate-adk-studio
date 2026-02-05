@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, Menu, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, shell, nativeImage, dialog } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
+const { autoUpdater } = require('electron-updater');
 
 // Keep a global reference of the window object
 let mainWindow;
@@ -11,6 +12,110 @@ const PORT = process.env.PORT || 3000;
 
 // App info
 const APP_NAME = 'Orchestrate ADK Studio';
+
+// Configure auto-updater
+autoUpdater.autoDownload = false;
+autoUpdater.autoInstallOnAppQuit = true;
+
+// Auto-updater event handlers
+function setupAutoUpdater() {
+  if (isDev) {
+    console.log('Auto-updater disabled in development mode');
+    return;
+  }
+
+  // Check for updates
+  autoUpdater.checkForUpdates().catch((err) => {
+    console.log('Update check failed:', err.message);
+  });
+
+  // Update available
+  autoUpdater.on('update-available', (info) => {
+    dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: 'Update Available',
+      message: `A new version (${info.version}) is available!`,
+      detail: 'Would you like to download it now?',
+      buttons: ['Download', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+    }).then((result) => {
+      if (result.response === 0) {
+        autoUpdater.downloadUpdate();
+      }
+    });
+  });
+
+  // Update not available
+  autoUpdater.on('update-not-available', () => {
+    console.log('App is up to date');
+  });
+
+  // Download progress
+  autoUpdater.on('download-progress', (progressObj) => {
+    const percent = Math.round(progressObj.percent);
+    if (mainWindow) {
+      mainWindow.setProgressBar(percent / 100);
+      mainWindow.setTitle(`${APP_NAME} - Downloading update ${percent}%`);
+    }
+  });
+
+  // Update downloaded
+  autoUpdater.on('update-downloaded', (info) => {
+    if (mainWindow) {
+      mainWindow.setProgressBar(-1);
+      mainWindow.setTitle(APP_NAME);
+    }
+    
+    dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: 'Update Ready',
+      message: `Version ${info.version} has been downloaded.`,
+      detail: 'The update will be installed when you restart the app.',
+      buttons: ['Restart Now', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+    }).then((result) => {
+      if (result.response === 0) {
+        autoUpdater.quitAndInstall(false, true);
+      }
+    });
+  });
+
+  // Error handling
+  autoUpdater.on('error', (err) => {
+    console.error('Auto-updater error:', err.message);
+  });
+}
+
+// Function to manually check for updates (from menu)
+function checkForUpdates() {
+  if (isDev) {
+    dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: 'Development Mode',
+      message: 'Auto-updates are disabled in development mode.',
+    });
+    return;
+  }
+
+  autoUpdater.checkForUpdates().then((result) => {
+    if (!result || !result.updateInfo) {
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'No Updates',
+        message: 'You are running the latest version.',
+      });
+    }
+  }).catch((err) => {
+    dialog.showMessageBox(mainWindow, {
+      type: 'error',
+      title: 'Update Check Failed',
+      message: 'Could not check for updates.',
+      detail: err.message,
+    });
+  });
+}
 
 // Get icon path based on environment
 function getIconPath() {
@@ -284,6 +389,13 @@ function createMenu() {
         },
         { type: 'separator' },
         {
+          label: 'Check for Updates...',
+          click: () => {
+            checkForUpdates();
+          }
+        },
+        { type: 'separator' },
+        {
           label: 'IBM watsonx Orchestrate Documentation',
           click: async () => {
             await shell.openExternal('https://www.ibm.com/docs/en/watsonx/watson-orchestrate');
@@ -363,6 +475,9 @@ app.whenReady().then(async () => {
   }
   
   createWindow();
+  
+  // Setup auto-updater after window is created
+  setupAutoUpdater();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

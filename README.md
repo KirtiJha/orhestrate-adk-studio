@@ -348,17 +348,52 @@ npm run electron:build
 
 ### Auto-Update Options
 
-| Method | Complexity | Best For |
-|--------|------------|----------|
-| **Manual download** | Low | Internal teams, early stage |
-| **GitHub Releases** | Medium | Open source, small teams |
-| **electron-updater + S3** | High | Production apps, enterprise |
+The app has built-in auto-update support using `electron-updater`. When a new version is available on GitHub Releases, users will be prompted to download and install it.
 
-The app is pre-configured for `electron-updater`. To enable auto-updates:
+#### How Auto-Update Works
 
-1. Set up a release server (GitHub Releases or S3 bucket)
-2. Add the publish URL to `electron-builder.json`
-3. Users will receive update notifications automatically
+1. On app launch, it checks GitHub Releases for new versions
+2. If an update is available, a dialog prompts the user
+3. User can download the update (with progress bar)
+4. After download, user can restart to apply the update
+5. Users can also manually check via **Help → Check for Updates...**
+
+#### Publishing a Release
+
+```bash
+# 1. Update version
+npm version patch   # 1.0.0 → 1.0.1
+
+# 2. Set GitHub token (for IBM GitHub Enterprise)
+export GH_TOKEN=your_github_personal_access_token
+
+# 3. Build and publish to GitHub Releases
+npm run electron:publish:mac
+
+# Or publish for all platforms
+npm run electron:publish
+```
+
+**Note:** For IBM GitHub Enterprise (github.ibm.com), you need a Personal Access Token with `repo` scope.
+
+#### Creating a GitHub Personal Access Token
+
+1. Go to **github.ibm.com → Settings → Developer settings → Personal access tokens**
+2. Generate a new token with **repo** scope
+3. Copy the token and use it as `GH_TOKEN`
+
+#### Manual Release (Alternative)
+
+If you prefer not to use auto-publish:
+
+```bash
+# 1. Build the app
+npm run electron:build
+
+# 2. Create a release on GitHub manually
+# 3. Upload the .dmg, .zip, and .blockmap files from dist-electron/
+# 4. Make sure to include the latest.yml file for auto-updates
+```
 
 ### Building for Other Platforms
 
