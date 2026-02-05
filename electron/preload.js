@@ -12,6 +12,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isElectron: true,
   }),
   
+  // Developer Edition Server Management
+  developerEdition: {
+    // Start the server with config
+    start: (config) => ipcRenderer.invoke('developer-edition:start', config),
+    // Stop the server
+    stop: () => ipcRenderer.invoke('developer-edition:stop'),
+    // Get server status
+    getStatus: () => ipcRenderer.invoke('developer-edition:status'),
+    // Check if CLI is installed
+    checkCLI: () => ipcRenderer.invoke('developer-edition:check-cli'),
+  },
+  
   // IPC communication (for future use)
   send: (channel, data) => {
     const validChannels = ['toMain'];

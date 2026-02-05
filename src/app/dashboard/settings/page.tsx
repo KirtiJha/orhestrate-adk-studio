@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
   Moon,
   Sun,
@@ -14,6 +14,15 @@ import {
   ArrowLeftRight,
   Shield,
   Sparkles,
+  Server,
+  Play,
+  Square,
+  Loader2,
+  CheckCircle2,
+  XCircle,
+  Eye,
+  EyeOff,
+  AlertTriangle,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
@@ -26,6 +35,7 @@ import {
 } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -34,16 +44,124 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
 import { useAppSettingsStore } from '@/lib/store';
+import { useDeveloperEditionStore } from '@/lib/store/developer-edition-store';
+import { isElectron, getElectronAPI } from '@/types/electron';
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { settings, updateSettings, resetSettings } = useAppSettingsStore();
+  const { 
+    config, 
+    updateConfig, 
+    serverStatus, 
+    setServerStatus, 
+    lastError,
+    setLastError,
+    isConfigured,
+  } = useDeveloperEditionStore();
+  
+  // Local state for password visibility
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [showEntitlementKey, setShowEntitlementKey] = useState(false);
+  const [cliAvailable, setCLIAvailable] = useState<boolean | null>(null);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
 
   const handleResetSettings = () => {
     resetSettings();
     toast.success('Settings reset to defaults');
+  };
+
+  // Check CLI availability and server status on mount (Electron only)
+  const checkServerStatus = useCallback(async () => {
+    const api = getElectronAPI();
+    if (!api) return;
+    
+    setIsCheckingStatus(true);
+    try {
+      // Check CLI
+      const cliResult = await api.developerEdition.checkCLI();
+      setCLIAvailable(cliResult.available);
+      
+      // Check server status
+      const status = await api.developerEdition.getStatus();
+      setServerStatus(status.status);
+    } catch (err) {
+      console.error('Error checking server status:', err);
+    } finally {
+      setIsCheckingStatus(false);
+    }
+  }, [setServerStatus]);
+
+  useEffect(() => {
+    checkServerStatus();
+  }, [checkServerStatus]);
+
+  // Start Developer Edition server
+  const handleStartServer = async () => {
+    const api = getElectronAPI();
+    if (!api) {
+      toast.error('Server management is only available in the desktop app');
+      return;
+    }
+    
+    if (!isConfigured()) {
+      toast.error('Please configure all required credentials first');
+      return;
+    }
+    
+    setServerStatus('starting');
+    setLastError(null);
+    
+    try {
+      const result = await api.developerEdition.start({
+        woInstance: config.woInstance,
+        woApiKey: config.woApiKey,
+        woEntitlementKey: config.woEntitlementKey,
+        woSource: config.woSource,
+        woSkipLogin: config.woSkipLogin,
+      });
+      
+      if (result.success) {
+        setServerStatus('running');
+        toast.success(result.message || 'Developer Edition server started');
+      } else {
+        setServerStatus('error');
+        setLastError(result.error || 'Failed to start server');
+        toast.error(result.error || 'Failed to start server');
+      }
+    } catch (err) {
+      setServerStatus('error');
+      const errorMsg = err instanceof Error ? err.message : 'Unknown error';
+      setLastError(errorMsg);
+      toast.error(`Failed to start server: ${errorMsg}`);
+    }
+  };
+
+  // Stop Developer Edition server
+  const handleStopServer = async () => {
+    const api = getElectronAPI();
+    if (!api) return;
+    
+    setServerStatus('stopping');
+    
+    try {
+      const result = await api.developerEdition.stop();
+      
+      if (result.success) {
+        setServerStatus('stopped');
+        toast.success('Developer Edition server stopped');
+      } else {
+        setServerStatus('error');
+        toast.error(result.error || 'Failed to stop server');
+      }
+    } catch (err) {
+      setServerStatus('error');
+      toast.error('Failed to stop server');
+    }
   };
 
   // Auto-save on settings change
@@ -129,6 +247,257 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Developer Edition Server */}
+      {isElectron() && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Server className="h-5 w-5" />
+                  Developer Edition
+                </CardTitle>
+                <CardDescription>
+                  Configure and manage the watsonx Orchestrate Developer Edition server
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                {isCheckingStatus ? (
+                  <Badge variant="outline" className="gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Checking...
+                  </Badge>
+                ) : serverStatus === 'running' ? (
+                  <Badge variant="default" className="gap-1 bg-green-600">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Running
+                  </Badge>
+                ) : serverStatus === 'starting' ? (
+                  <Badge variant="secondary" className="gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Starting...
+                  </Badge>
+                ) : serverStatus === 'stopping' ? (
+                  <Badge variant="secondary" className="gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Stopping...
+                  </Badge>
+                ) : serverStatus === 'error' ? (
+                  <Badge variant="destructive" className="gap-1">
+                    <XCircle className="h-3 w-3" />
+                    Error
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="gap-1">
+                    <Square className="h-3 w-3" />
+                    Stopped
+                  </Badge>
+                )}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {/* CLI Warning */}
+            {cliAvailable === false && (
+              <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription>
+                  The <code>orchestrate</code> CLI is not installed or not in PATH. 
+                  Please install the watsonx Orchestrate ADK first.
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {/* Last Error */}
+            {lastError && (
+              <Alert variant="destructive">
+                <XCircle className="h-4 w-4" />
+                <AlertDescription>{lastError}</AlertDescription>
+              </Alert>
+            )}
+
+            {/* Instance URL */}
+            <div className="space-y-2">
+              <Label htmlFor="woInstance">Instance URL</Label>
+              <Input
+                id="woInstance"
+                placeholder="https://api.cio.watson-orchestrate.ibm.com/instances/..."
+                value={config.woInstance}
+                onChange={(e) => updateConfig({ woInstance: e.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Your watsonx Orchestrate instance URL (WO_INSTANCE)
+              </p>
+            </div>
+
+            <Separator />
+
+            {/* API Key */}
+            <div className="space-y-2">
+              <Label htmlFor="woApiKey">API Key</Label>
+              <div className="relative">
+                <Input
+                  id="woApiKey"
+                  type={showApiKey ? 'text' : 'password'}
+                  placeholder="Enter your API key"
+                  value={config.woApiKey}
+                  onChange={(e) => updateConfig({ woApiKey: e.target.value })}
+                  className="pr-10"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                  onClick={() => setShowApiKey(!showApiKey)}
+                >
+                  {showApiKey ? (
+                    <EyeOff className="h-4 w-4 text-muted-foreground" />
+                  ) : (
+                    <Eye className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Your watsonx Orchestrate API key (WO_API_KEY)
+              </p>
+            </div>
+
+            <Separator />
+
+            {/* Entitlement Key */}
+            <div className="space-y-2">
+              <Label htmlFor="woEntitlementKey">Entitlement Key</Label>
+              <div className="relative">
+                <Input
+                  id="woEntitlementKey"
+                  type={showEntitlementKey ? 'text' : 'password'}
+                  placeholder="Enter your entitlement key"
+                  value={config.woEntitlementKey}
+                  onChange={(e) => updateConfig({ woEntitlementKey: e.target.value })}
+                  className="pr-10"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                  onClick={() => setShowEntitlementKey(!showEntitlementKey)}
+                >
+                  {showEntitlementKey ? (
+                    <EyeOff className="h-4 w-4 text-muted-foreground" />
+                  ) : (
+                    <Eye className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                IBM Container Registry entitlement key (WO_ENTITLEMENT_KEY)
+              </p>
+            </div>
+
+            <Separator />
+
+            {/* Source */}
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label>Authentication Source</Label>
+                <p className="text-sm text-muted-foreground">
+                  How you authenticate with IBM
+                </p>
+              </div>
+              <Select 
+                value={config.woSource} 
+                onValueChange={(value: 'myibm' | 'passport' | 'techzone') => 
+                  updateConfig({ woSource: value })
+                }
+              >
+                <SelectTrigger className="w-[140px]">
+                  <SelectValue placeholder="Source" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="myibm">My IBM</SelectItem>
+                  <SelectItem value="passport">Passport</SelectItem>
+                  <SelectItem value="techzone">TechZone</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <Separator />
+
+            {/* Auto-start */}
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label>Auto-start on local switch</Label>
+                <p className="text-sm text-muted-foreground">
+                  Automatically start server when switching to local environment
+                </p>
+              </div>
+              <Switch 
+                checked={config.autoStartOnLocalSwitch} 
+                onCheckedChange={(checked) => updateConfig({ autoStartOnLocalSwitch: checked })} 
+              />
+            </div>
+
+            <Separator />
+
+            {/* Server Controls */}
+            <div className="flex items-center justify-between">
+              <div className="space-y-0.5">
+                <Label>Server Control</Label>
+                <p className="text-sm text-muted-foreground">
+                  Start or stop the Developer Edition server (port 4321)
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={checkServerStatus}
+                  disabled={isCheckingStatus}
+                >
+                  <RefreshCw className={`h-4 w-4 mr-2 ${isCheckingStatus ? 'animate-spin' : ''}`} />
+                  Refresh
+                </Button>
+                {(serverStatus === 'running' || serverStatus === 'stopping') ? (
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={handleStopServer}
+                    disabled={serverStatus === 'stopping'}
+                  >
+                    {serverStatus === 'stopping' ? (
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    ) : (
+                      <Square className="h-4 w-4 mr-2" />
+                    )}
+                    {serverStatus === 'stopping' ? 'Stopping...' : 'Stop Server'}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onClick={handleStartServer}
+                    disabled={
+                      serverStatus === 'starting' || 
+                      !isConfigured() || 
+                      cliAvailable === false
+                    }
+                  >
+                    {serverStatus === 'starting' ? (
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    ) : (
+                      <Play className="h-4 w-4 mr-2" />
+                    )}
+                    Start Server
+                  </Button>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Data & Sync */}
       <Card>
