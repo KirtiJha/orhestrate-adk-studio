@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
 import { 
   Bot, 
   Wrench, 
@@ -27,6 +27,7 @@ import {
   ExternalLink,
   Server,
   X,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +40,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useEnvironmentStore } from "@/lib/store";
+import { useDeveloperEditionStore } from "@/lib/store/developer-edition-store";
 import { 
   useCachedAgents, 
   useCachedTools, 
@@ -47,6 +49,7 @@ import {
   useCachedKnowledgeBases,
   useCachedModels,
 } from "@/lib/hooks/use-dashboard-data";
+import { useLocalServerHealth } from "@/hooks";
 import Link from "next/link";
 
 // Stat card with loading state
@@ -589,10 +592,20 @@ export default function DashboardPage() {
   const { data: knowledgeBases, isLoading: knowledgeBasesLoading } = useCachedKnowledgeBases();
   const { data: models, isLoading: modelsLoading } = useCachedModels();
 
-  // Check if connected - local environments don't need API key
+  // Check if connected - local environments need server running, remote need API key
   const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  
+  // For local environments, use actual server health check
+  const { isConnected: localServerConnected, isChecking: isCheckingLocalServer } = useLocalServerHealth(
+    isLocalEnv ? 10000 : 0 // Poll every 10 seconds for local env
+  );
+  const { serverStatus } = useDeveloperEditionStore();
+  
+  // Determine actual connection status
   const hasAuth = isLocalEnv || activeEnv?.apiKey;
-  const isConnected = activeEnv?.isConnected && hasAuth;
+  const isConnected = isLocalEnv 
+    ? localServerConnected // For local, use actual server health
+    : (activeEnv?.isConnected && hasAuth); // For remote, use stored status
   const isAnyLoading = agentsLoading || toolsLoading || toolkitsLoading || connectionsLoading || knowledgeBasesLoading || modelsLoading;
 
   // Stats

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Moon, Sun, HelpCircle, Wifi, WifiOff, BookOpen, Terminal, Github, ExternalLink } from "lucide-react";
+import { Moon, Sun, HelpCircle, Wifi, WifiOff, BookOpen, Terminal, Github, ExternalLink, Loader2 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { useEnvironmentStore } from "@/lib/store";
+import { useDeveloperEditionStore } from "@/lib/store/developer-edition-store";
+import { useLocalServerHealth } from "@/hooks";
 import { EnvironmentSelector } from "./environment-selector";
 import { ActivityLogSheet } from "./activity-log";
 import { GlobalSearch } from "./global-search";
@@ -25,6 +27,20 @@ export function Header() {
   const environments = useEnvironmentStore((state) => state.environments);
   const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
   const activeEnv = environments.find((e) => e.name === activeEnvironmentName);
+
+  // Check if local environment
+  const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
+  
+  // For local environments, use actual server health check
+  const { isConnected: localServerConnected, isChecking: isCheckingLocalServer } = useLocalServerHealth(
+    isLocalEnv ? 10000 : 0 // Poll every 10 seconds for local env
+  );
+  const { serverStatus } = useDeveloperEditionStore();
+  
+  // Determine actual connection status
+  const isConnected = isLocalEnv 
+    ? localServerConnected 
+    : activeEnv?.isConnected;
 
   // Help links
   const helpLinks = [
@@ -53,7 +69,12 @@ export function Header() {
       {/* Left side - Environment selector */}
       <div className="flex items-center gap-4">
         <EnvironmentSelector />
-        {activeEnv?.isConnected ? (
+        {isCheckingLocalServer && isLocalEnv ? (
+          <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-200">
+            <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+            Checking...
+          </Badge>
+        ) : isConnected ? (
           <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-200">
             <Wifi className="h-3 w-3 mr-1" />
             Connected

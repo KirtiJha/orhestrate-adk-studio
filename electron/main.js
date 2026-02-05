@@ -505,19 +505,94 @@ function startNextServer() {
 
 const ORCHESTRATE_SERVER_PORT = 4321;
 
+// Common paths where orchestrate CLI might be installed
+const COMMON_CLI_PATHS = [
+  '/usr/local/bin/orchestrate',
+  '/opt/homebrew/bin/orchestrate',
+  '/usr/bin/orchestrate',
+  `${process.env.HOME}/.local/bin/orchestrate`,
+  `${process.env.HOME}/bin/orchestrate`,
+  `${process.env.HOME}/.orchestrate/bin/orchestrate`,
+];
+
+// Cache the found CLI path
+let orchestrateCLIPath = null;
+
+/**
+ * Find the orchestrate CLI path
+ */
+function findOrchestrateCLI() {
+  // If we already found it, return cached path
+  if (orchestrateCLIPath) {
+    return orchestrateCLIPath;
+  }
+  
+  // Check common paths
+  for (const cliPath of COMMON_CLI_PATHS) {
+    try {
+      if (fs.existsSync(cliPath)) {
+        console.log('Found orchestrate CLI at:', cliPath);
+        orchestrateCLIPath = cliPath;
+        return cliPath;
+      }
+    } catch (e) {
+      // Ignore errors
+    }
+  }
+  
+  return null;
+}
+
 /**
  * Check if orchestrate CLI is available
  */
 function checkOrchestrateCLI() {
   return new Promise((resolve) => {
-    const child = spawn('which', ['orchestrate']);
-    child.on('close', (code) => {
-      resolve(code === 0);
+    // First check common paths directly
+    const directPath = findOrchestrateCLI();
+    if (directPath) {
+      resolve(true);
+      return;
+    }
+    
+    // Fall back to which command with extended PATH
+    const extendedPath = [
+      process.env.PATH,
+      '/usr/local/bin',
+      '/opt/homebrew/bin',
+      `${process.env.HOME}/.local/bin`,
+    ].join(':');
+    
+    const child = spawn('which', ['orchestrate'], {
+      env: { ...process.env, PATH: extendedPath }
     });
+    
+    let output = '';
+    child.stdout.on('data', (data) => {
+      output += data.toString();
+    });
+    
+    child.on('close', (code) => {
+      if (code === 0 && output.trim()) {
+        orchestrateCLIPath = output.trim();
+        console.log('Found orchestrate CLI via which:', orchestrateCLIPath);
+        resolve(true);
+      } else {
+        resolve(false);
+      }
+    });
+    
     child.on('error', () => {
       resolve(false);
     });
   });
+}
+
+/**
+ * Get the orchestrate command (full path or just 'orchestrate')
+ */
+function getOrchestrateCommand() {
+  return orchestrateCLIPath || 'orchestrate';
 }
 
 /**
@@ -588,7 +663,10 @@ async function startOrchestrateServer(config) {
   return new Promise((resolve) => {
     console.log('Starting Developer Edition server...');
     
-    orchestrateServerProcess = spawn('orchestrate', ['server', 'start', '-e', envPath], {
+    const cliCommand = getOrchestrateCommand();
+    console.log('Using CLI command:', cliCommand);
+    
+    orchestrateServerProcess = spawn(cliCommand, ['server', 'start', '-e', envPath], {
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env },
@@ -655,7 +733,8 @@ async function startOrchestrateServer(config) {
 async function stopOrchestrateServer() {
   return new Promise((resolve) => {
     // First try using the CLI
-    const stopProcess = spawn('orchestrate', ['server', 'stop']);
+    const cliCommand = getOrchestrateCommand();
+    const stopProcess = spawn(cliCommand, ['server', 'stop']);
     
     stopProcess.on('close', (code) => {
       console.log(`orchestrate server stop exited with code ${code}`);
