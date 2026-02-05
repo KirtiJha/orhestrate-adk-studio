@@ -20,6 +20,7 @@ import {
   Radio,
   Info,
   MessageSquare,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -57,7 +58,8 @@ const navigation = [
     title: 'Integration',
     items: [
       { name: 'Repositories', href: '/dashboard/repositories', icon: GitBranch },
-      { name: 'Import', href: '/dashboard/import', icon: Download },
+      { name: 'Transfer', href: '/dashboard/transfer', icon: ArrowLeftRight },
+      { name: 'Import History', href: '/dashboard/import', icon: Download },
     ],
   },
   {

@@ -26,6 +26,7 @@ import {
   ChevronUp,
   Filter,
   X,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { useActivityStore, Activity, ActivityType, ComponentType, ActivityStatus } from '@/lib/store/activity-store';
 import { Button } from '@/components/ui/button';
@@ -60,6 +61,7 @@ const activityTypeIcons: Record<ActivityType, React.ElementType> = {
   scan: RefreshCw,
   connect: Link,
   disconnect: Unlink,
+  transfer: ArrowLeftRight,
 };
 
 // Icons for component types
@@ -93,6 +95,7 @@ const activityTypeLabels: Record<ActivityType, string> = {
   scan: 'Scanned',
   connect: 'Connected',
   disconnect: 'Disconnected',
+  transfer: 'Transferred',
 };
 
 interface ActivityItemProps {

@@ -16,7 +16,8 @@ export type ActivityType =
   | 'update' 
   | 'scan'
   | 'connect'
-  | 'disconnect';
+  | 'disconnect'
+  | 'transfer';
 
 export type ComponentType = 
   | 'agent' 
