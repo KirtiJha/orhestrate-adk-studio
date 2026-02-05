@@ -64,6 +64,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   reactCompiler: true,
   
+  // Enable standalone output for Electron packaging
+  output: 'standalone',
+  
   // Security headers
   async headers() {
     return [
