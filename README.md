@@ -113,6 +113,11 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
   - Support for local, IBM IAM, MCSP, and CPD deployments
   - Secure API key storage
 
+- **🔁 Environment Transfer**
+  - Move agents, tools, toolkits, and connections between environments
+  - Step-by-step wizard with validation and conflict detection
+  - Detailed transfer logs and history tracking
+
 - **📦 Repository Import**
   - Browse local repositories for ADK components
   - Smart dependency detection and resolution
@@ -207,6 +212,7 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 | **Knowledge Bases** | RAG knowledge base management |
 | **Models** | Available LLM models for your agents |
 | **Environments** | Add and switch between Orchestrate environments |
+| **Transfer** | Move components between environments with validation |
 | **Import** | Import components from local repositories |
 | **About** | Version info, architecture, and helpful links |
 

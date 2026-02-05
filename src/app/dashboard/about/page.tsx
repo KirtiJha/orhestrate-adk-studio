@@ -25,7 +25,6 @@ import {
   Rocket,
   Heart,
   Star,
-  GitBranch,
   Monitor,
   Cpu,
   ChevronRight,
@@ -34,13 +33,14 @@ import {
   Sparkles,
   Code2,
   Play,
+  FileText,
   MousePointerClick,
   Workflow,
   BarChart3,
-  Users,
   Lock,
   Palette,
   HelpCircle,
+  ArrowLeftRight,
 } from "lucide-react";
 import {
   Card,
@@ -64,7 +64,6 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Progress } from "@/components/ui/progress";
 
 // Version info
 const APP_VERSION = "1.2.0";
@@ -158,6 +157,15 @@ const coreFeatures = [
     iconColor: "text-cyan-500",
   },
   {
+    icon: ArrowLeftRight,
+    title: "Environment Transfer",
+    description: "Move components between environments with validation and logs.",
+    details: ["Cross-env transfer", "Conflict detection", "Step-by-step wizard", "Transfer history & audit logs"],
+    color: "from-emerald-500 to-lime-500",
+    iconBg: "bg-emerald-500/10",
+    iconColor: "text-emerald-500",
+  },
+  {
     icon: Play,
     title: "Agent Chat",
     description: "Test and interact with your agents in real-time conversations.",
@@ -220,6 +228,21 @@ const faqItems = [
     icon: FileCode,
   },
   {
+    question: "How do transfers between environments work?",
+    answer: "Open the Transfer page, pick a target environment, select components, and run validation. The wizard highlights conflicts and keeps a detailed transfer log and history.",
+    icon: ArrowLeftRight,
+  },
+  {
+    question: "What does export include?",
+    answer: "Exports bundle the selected agent or tool with its dependencies, then sync the CLI environment and add the export folder as a repository automatically.",
+    icon: FileText,
+  },
+  {
+    question: "Where can I see activity logs?",
+    answer: "Go to the Activity page to view a timeline of imports, transfers, and other operations with status and timestamps.",
+    icon: Activity,
+  },
+  {
     question: "Can I manage multiple environments?",
     answer: "Yes! You can add multiple environments (development, staging, production) and switch between them using the environment selector in the header. Each environment maintains its own connection and data cache.",
     icon: Layers,
@@ -237,18 +260,10 @@ const faqItems = [
   {
     question: "What's the difference between draft and live environments?",
     answer: "Draft environment is for testing and development - changes here don't affect production. Live environment is production - agents deployed here are available to end users. Always test in draft before deploying to live.",
-    icon: GitBranch,
+    icon: Layers,
   },
 ];
 
-const futureFeatures = [
-  { title: "Agent Testing Console", description: "Interactive chat to test agents", status: "completed", progress: 100, icon: Play },
-  { title: "Bulk Operations", description: "Multi-select and batch actions", status: "planned", progress: 15, icon: MousePointerClick },
-  { title: "YAML Editor", description: "Full editor with validation", status: "in-progress", progress: 65, icon: Code2 },
-  { title: "Deployment Pipelines", description: "Automated draft to live workflows", status: "planned", progress: 10, icon: Workflow },
-  { title: "Analytics Dashboard", description: "Usage metrics and insights", status: "planned", progress: 5, icon: BarChart3 },
-  { title: "Team Collaboration", description: "Share and collaborate", status: "future", progress: 0, icon: Users },
-];
 
 const benefits = [
   { title: "10x Faster", description: "Visual management vs CLI commands", icon: Zap, color: "text-yellow-500" },
@@ -903,89 +918,6 @@ export default function AboutPage() {
                   </Card>
                 </TabsContent>
               </Tabs>
-            </motion.div>
-          </motion.section>
-
-
-
-          {/* Future Roadmap - Progress bars */}
-          <motion.section 
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, margin: "-100px" }}
-            variants={containerVariants}
-            className="space-y-6"
-          >
-            <motion.div variants={slideInLeftVariants} className="flex items-center gap-3">
-              <motion.div 
-                className="p-2 rounded-xl bg-primary/10"
-                animate={{ rotate: [0, 360] }}
-                transition={{ duration: 10, repeat: Infinity, ease: "linear" }}
-              >
-                <GitBranch className="h-6 w-6 text-primary" />
-              </motion.div>
-              <h2 className="text-3xl font-bold">Future Roadmap</h2>
-            </motion.div>
-            
-            <motion.div variants={containerVariants} className="grid gap-4 md:grid-cols-2">
-              {futureFeatures.map((feature) => (
-                <motion.div
-                  key={feature.title}
-                  variants={itemVariants}
-                  whileHover={{ scale: 1.02 }}
-                >
-                  <Card className="h-full border-0 shadow-md hover:shadow-lg transition-all">
-                    <CardContent className="p-6">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex items-start gap-3">
-                          <motion.div 
-                            className={`p-2 rounded-lg ${
-                              feature.status === "in-progress" 
-                                ? "bg-blue-500/10" 
-                                : feature.status === "planned"
-                                ? "bg-amber-500/10"
-                                : "bg-gray-500/10"
-                            }`}
-                            animate={feature.status === "in-progress" ? { scale: [1, 1.1, 1] } : {}}
-                            transition={{ duration: 2, repeat: Infinity }}
-                          >
-                            <feature.icon className={`h-5 w-5 ${
-                              feature.status === "in-progress" 
-                                ? "text-blue-500" 
-                                : feature.status === "planned"
-                                ? "text-amber-500"
-                                : "text-gray-500"
-                            }`} />
-                          </motion.div>
-                          <div>
-                            <h4 className="font-semibold">{feature.title}</h4>
-                            <p className="text-sm text-muted-foreground mt-0.5">
-                              {feature.description}
-                            </p>
-                          </div>
-                        </div>
-                        <Badge 
-                          variant={
-                            feature.status === "in-progress" ? "default" :
-                            feature.status === "planned" ? "secondary" : "outline"
-                          }
-                          className="shrink-0"
-                        >
-                          {feature.status === "in-progress" ? "In Progress" :
-                           feature.status === "planned" ? "Planned" : "Future"}
-                        </Badge>
-                      </div>
-                      <div className="mt-4">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
-                          <span>Progress</span>
-                          <span>{feature.progress}%</span>
-                        </div>
-                        <Progress value={feature.progress} className="h-2" />
-                      </div>
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              ))}
             </motion.div>
           </motion.section>
 
