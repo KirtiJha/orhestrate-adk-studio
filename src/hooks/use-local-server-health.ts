@@ -47,7 +47,7 @@ export function useLocalServerHealth(pollInterval: number = 0) {
       }
       
       // Fall back to direct health check (for browser dev mode)
-      const response = await fetch('http://localhost:4321/api/v1/health', {
+      const response = await fetch('http://localhost:4321/api/v1/health/alive', {
         method: 'GET',
         signal: AbortSignal.timeout(5000),
       });
@@ -115,7 +115,7 @@ export async function checkLocalServerHealth(): Promise<boolean> {
     }
     
     // Fall back to direct health check
-    const response = await fetch('http://localhost:4321/api/v1/health', {
+    const response = await fetch('http://localhost:4321/api/v1/health/alive', {
       method: 'GET',
       signal: AbortSignal.timeout(5000),
     });

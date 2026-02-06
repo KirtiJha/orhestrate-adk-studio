@@ -100,6 +100,22 @@ export default function SettingsPage() {
     checkServerStatus();
   }, [checkServerStatus]);
 
+  // Track startup elapsed time
+  const [startupElapsed, setStartupElapsed] = useState(0);
+  
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (serverStatus === 'starting') {
+      setStartupElapsed(0);
+      interval = setInterval(() => {
+        setStartupElapsed(prev => prev + 1);
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [serverStatus]);
+
   // Start Developer Edition server
   const handleStartServer = async () => {
     const api = getElectronAPI();
@@ -115,6 +131,7 @@ export default function SettingsPage() {
     
     setServerStatus('starting');
     setLastError(null);
+    toast.info('Starting Developer Edition server... This may take 2-3 minutes.');
     
     try {
       const result = await api.developerEdition.start({
@@ -490,11 +507,28 @@ export default function SettingsPage() {
                     ) : (
                       <Play className="h-4 w-4 mr-2" />
                     )}
-                    Start Server
+                    {serverStatus === 'starting' 
+                      ? `Starting... ${Math.floor(startupElapsed / 60)}:${(startupElapsed % 60).toString().padStart(2, '0')}`
+                      : 'Start Server'}
                   </Button>
                 )}
               </div>
             </div>
+            
+            {/* Starting progress info */}
+            {serverStatus === 'starting' && (
+              <Alert className="mt-4">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <AlertDescription>
+                  <span className="font-medium">Starting Developer Edition server...</span>
+                  <br />
+                  <span className="text-sm text-muted-foreground">
+                    This typically takes 2-3 minutes. Please wait...
+                    {startupElapsed > 30 && " (Pulling container images if needed)"}
+                  </span>
+                </AlertDescription>
+              </Alert>
+            )}
           </CardContent>
         </Card>
       )}

@@ -9,6 +9,8 @@ const fs = require('fs');
 let mainWindow;
 let serverProcess = null;
 let orchestrateServerProcess = null; // Developer Edition server process
+let isServerStarting = false; // Track whether server start is in progress
+let isServerStopping = false; // Track whether server stop is in progress
 const isDev = process.env.NODE_ENV === 'development';
 const PORT = process.env.PORT || 3000;
 
@@ -600,7 +602,7 @@ function getOrchestrateCommand() {
  */
 function checkOrchestrateServerHealth() {
   return new Promise((resolve) => {
-    http.get(`http://localhost:${ORCHESTRATE_SERVER_PORT}/api/v1/health`, (res) => {
+    http.get(`http://localhost:${ORCHESTRATE_SERVER_PORT}/api/v1/health/alive`, (res) => {
       resolve(res.statusCode === 200);
     }).on('error', () => {
       resolve(false);
@@ -635,6 +637,11 @@ WO_DEVELOPER_EDITION_SKIP_LOGIN=${config.woSkipLogin || false}
  * Start the Developer Edition server
  */
 async function startOrchestrateServer(config) {
+  // Prevent concurrent starts
+  if (isServerStarting) {
+    return { success: false, error: 'Server is already starting. Please wait.' };
+  }
+
   // Check if already running
   const isRunning = await checkOrchestrateServerHealth();
   if (isRunning) {
@@ -642,9 +649,12 @@ async function startOrchestrateServer(config) {
     return { success: true, message: 'Server already running', pid: null };
   }
   
+  isServerStarting = true;
+  
   // Check if CLI is available
   const cliAvailable = await checkOrchestrateCLI();
   if (!cliAvailable) {
+    isServerStarting = false;
     return { 
       success: false, 
       error: 'orchestrate CLI not found. Please install the watsonx Orchestrate ADK first.' 
@@ -656,56 +666,115 @@ async function startOrchestrateServer(config) {
   try {
     envPath = writeOrchestrateEnvFile(config);
   } catch (err) {
+    isServerStarting = false;
     return { success: false, error: `Failed to write config: ${err.message}` };
   }
   
   // Start server
   return new Promise((resolve) => {
     console.log('Starting Developer Edition server...');
+    console.log('Environment file:', envPath);
     
     const cliCommand = getOrchestrateCommand();
     console.log('Using CLI command:', cliCommand);
     
+    // Check if CLI exists before trying to spawn
+    if (!cliCommand || (cliCommand !== 'orchestrate' && !fs.existsSync(cliCommand))) {
+      console.error('CLI command not found:', cliCommand);
+      isServerStarting = false;
+      resolve({ success: false, error: `CLI not found at: ${cliCommand}. Please ensure orchestrate is installed.` });
+      return;
+    }
+    
+    // Extended PATH for shell execution
+    const extendedPath = [
+      process.env.PATH,
+      '/usr/local/bin',
+      '/opt/homebrew/bin',
+      `${process.env.HOME}/.local/bin`,
+    ].join(':');
+    
     orchestrateServerProcess = spawn(cliCommand, ['server', 'start', '-e', envPath], {
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env },
+      env: { 
+        ...process.env,
+        PATH: extendedPath,
+      },
     });
     
     let startupError = '';
+    let startupOutput = '';
     
     orchestrateServerProcess.stdout.on('data', (data) => {
-      console.log(`[Orchestrate] ${data.toString().trim()}`);
+      const msg = data.toString().trim();
+      console.log(`[Orchestrate] ${msg}`);
+      startupOutput += msg + '\n';
+      
+      // Send progress to renderer
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('developer-edition:log', { type: 'stdout', message: msg });
+      }
     });
     
     orchestrateServerProcess.stderr.on('data', (data) => {
       const msg = data.toString().trim();
       console.error(`[Orchestrate Error] ${msg}`);
       startupError += msg + '\n';
+      
+      // Send progress to renderer
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('developer-edition:log', { type: 'stderr', message: msg });
+      }
     });
     
     orchestrateServerProcess.on('error', (err) => {
       console.error('Failed to start orchestrate server:', err);
-      resolve({ success: false, error: err.message });
+      isServerStarting = false;
+      resolve({ success: false, error: `Spawn error: ${err.message}` });
     });
     
     orchestrateServerProcess.on('exit', (code) => {
       console.log(`Orchestrate server exited with code ${code}`);
       if (code !== 0 && code !== null) {
+        isServerStarting = false;
         resolve({ success: false, error: startupError || `Server exited with code ${code}` });
+      } else if (code === 0) {
+        // CLI exits with code 0 after starting Docker containers - this is expected.
+        // The server runs inside Docker, not as this process.
+        console.log('Startup command completed. Docker containers started. Waiting for services to become ready...');
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('developer-edition:log', { 
+            type: 'stdout', 
+            message: 'Startup command completed. Waiting for services to become ready...' 
+          });
+        }
       }
       orchestrateServerProcess = null;
     });
     
-    // Poll for server readiness
+    // Poll for server readiness - increase to 5 minutes (300 seconds) for slow startups
     let attempts = 0;
-    const maxAttempts = 60; // 60 seconds max
+    const maxAttempts = 300; // 5 minutes max
     
     const checkReady = () => {
       attempts++;
+      
+      // Log progress every 10 seconds
+      if (attempts % 10 === 0) {
+        console.log(`Still waiting for server... (${attempts}s / ${maxAttempts}s)`);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('developer-edition:progress', { 
+            elapsed: attempts, 
+            max: maxAttempts 
+          });
+        }
+      }
+      
       checkOrchestrateServerHealth().then((ready) => {
         if (ready) {
           console.log('Developer Edition server is ready!');
+          isServerStarting = false;
           resolve({ 
             success: true, 
             message: 'Server started successfully',
@@ -714,9 +783,10 @@ async function startOrchestrateServer(config) {
         } else if (attempts < maxAttempts) {
           setTimeout(checkReady, 1000);
         } else {
+          isServerStarting = false;
           resolve({ 
             success: false, 
-            error: 'Server startup timed out. Check if credentials are correct.' 
+            error: `Server startup timed out after ${maxAttempts} seconds. Check credentials and try again.` 
           });
         }
       });
@@ -731,6 +801,7 @@ async function startOrchestrateServer(config) {
  * Stop the Developer Edition server
  */
 async function stopOrchestrateServer() {
+  isServerStopping = true;
   return new Promise((resolve) => {
     // First try using the CLI
     const cliCommand = getOrchestrateCommand();
@@ -750,11 +821,13 @@ async function stopOrchestrateServer() {
         orchestrateServerProcess = null;
       }
       
+      isServerStopping = false;
       resolve({ success: true, message: 'Server stopped' });
     });
     
     stopProcess.on('error', (err) => {
       console.error('Error stopping server:', err);
+      isServerStopping = false;
       resolve({ success: false, error: err.message });
     });
   });
@@ -764,6 +837,18 @@ async function stopOrchestrateServer() {
  * Get Developer Edition server status
  */
 async function getOrchestrateServerStatus() {
+  // Return transient states if a start/stop operation is in progress
+  if (isServerStarting) {
+    // But check if it's actually ready now (start resolving soon)
+    const isReady = await checkOrchestrateServerHealth();
+    if (isReady) {
+      return { status: 'running', pid: orchestrateServerProcess?.pid || null, port: ORCHESTRATE_SERVER_PORT };
+    }
+    return { status: 'starting', pid: orchestrateServerProcess?.pid || null, port: ORCHESTRATE_SERVER_PORT };
+  }
+  if (isServerStopping) {
+    return { status: 'stopping', pid: null, port: ORCHESTRATE_SERVER_PORT };
+  }
   const isRunning = await checkOrchestrateServerHealth();
   return {
     status: isRunning ? 'running' : 'stopped',

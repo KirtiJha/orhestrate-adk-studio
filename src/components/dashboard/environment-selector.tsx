@@ -167,7 +167,7 @@ export function EnvironmentSelector() {
                     <span>{env.name}</span>
                   </div>
                   <div className="flex items-center gap-1">
-                    {env.type === 'local' && serverStatus === 'running' && (
+                    {env.type === 'local' && env.name === activeEnvironmentName && serverStatus === 'running' && (
                       <div className="w-2 h-2 rounded-full bg-green-500" title="Server running" />
                     )}
                     <Badge variant="outline" className="text-xs">

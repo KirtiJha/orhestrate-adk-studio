@@ -28,6 +28,8 @@ import {
   Server,
   X,
   Loader2,
+  Play,
+  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +43,8 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useEnvironmentStore } from "@/lib/store";
 import { useDeveloperEditionStore } from "@/lib/store/developer-edition-store";
+import { getElectronAPI } from "@/types/electron";
+import { toast } from "sonner";
 import { 
   useCachedAgents, 
   useCachedTools, 
@@ -123,17 +127,83 @@ function StatCard({
   );
 }
 
-// Environment status card
+// Environment status card - context-aware for local Developer Edition
 function EnvironmentStatusCard({ 
   env, 
-  isConnected 
+  isConnected,
+  isLocalEnv,
 }: { 
   env: { name: string; url: string; type?: string } | undefined;
   isConnected: boolean;
+  isLocalEnv: boolean;
 }) {
-  // Check if this is a local environment
-  const isLocalEnv = env?.type === 'local' || env?.url?.includes('localhost');
+  const { 
+    config, 
+    serverStatus, 
+    isConfigured, 
+    setServerStatus, 
+    setLastError, 
+    lastError 
+  } = useDeveloperEditionStore();
+  const [startupElapsed, setStartupElapsed] = useState(0);
 
+  // Track elapsed time while starting
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (serverStatus === 'starting') {
+      setStartupElapsed(0);
+      interval = setInterval(() => {
+        setStartupElapsed(prev => prev + 1);
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [serverStatus]);
+
+  // Start server from dashboard
+  const handleStartServer = async () => {
+    const api = getElectronAPI();
+    if (!api) {
+      toast.error('Server management is only available in the desktop app');
+      return;
+    }
+    
+    if (!isConfigured()) {
+      toast.error('Please configure credentials in Settings first');
+      return;
+    }
+    
+    setServerStatus('starting');
+    setLastError(null);
+    toast.info('Starting Developer Edition server... This typically takes 2-3 minutes.');
+    
+    try {
+      const result = await api.developerEdition.start({
+        woInstance: config.woInstance,
+        woApiKey: config.woApiKey,
+        woEntitlementKey: config.woEntitlementKey,
+        woSource: config.woSource,
+        woSkipLogin: config.woSkipLogin,
+      });
+      
+      if (result.success) {
+        setServerStatus('running');
+        toast.success(result.message || 'Developer Edition server started');
+      } else {
+        setServerStatus('error');
+        setLastError(result.error || 'Failed to start server');
+        toast.error(result.error || 'Failed to start server');
+      }
+    } catch (err) {
+      setServerStatus('error');
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      setLastError(msg);
+      toast.error(`Failed to start server: ${msg}`);
+    }
+  };
+
+  // No environment selected
   if (!env) {
     return (
       <Card className="border-dashed border-2">
@@ -162,24 +232,207 @@ function EnvironmentStatusCard({
     );
   }
 
+  // Connected state (both local and remote)
+  if (isConnected) {
+    return (
+      <Card className="border-green-500/50 bg-green-500/5">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-full bg-green-500/10">
+                <CheckCircle2 className="h-6 w-6 text-green-500" />
+              </div>
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  {env.name}
+                  <Badge variant="default" className="ml-2">
+                    Connected
+                  </Badge>
+                </CardTitle>
+                <CardDescription className="font-mono text-xs truncate max-w-[300px]">
+                  {env.url}
+                </CardDescription>
+              </div>
+            </div>
+            <Link href="/dashboard/environments">
+              <Button variant="outline" size="sm">
+                <Settings className="h-4 w-4 mr-2" />
+                Manage
+              </Button>
+            </Link>
+          </div>
+        </CardHeader>
+      </Card>
+    );
+  }
+
+  // === LOCAL ENVIRONMENT STATES ===
+  if (isLocalEnv) {
+    const configured = isConfigured();
+
+    // Not configured → guide user to Settings
+    if (!configured) {
+      return (
+        <Card className="border-amber-500/50 bg-amber-500/5">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-full bg-amber-500/10">
+                <Settings className="h-6 w-6 text-amber-500" />
+              </div>
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  {env.name}
+                  <Badge variant="secondary">Not Configured</Badge>
+                </CardTitle>
+                <CardDescription>
+                  Set up your Developer Edition credentials to connect
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              You need to configure your IBM watsonx Orchestrate credentials (Instance URL, API Key, and Entitlement Key) before starting the local server.
+            </p>
+            <Link href="/dashboard/settings">
+              <Button className="w-full">
+                <Settings className="mr-2 h-4 w-4" />
+                Configure Developer Edition
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      );
+    }
+
+    // Starting → progress indicator
+    if (serverStatus === 'starting') {
+      return (
+        <Card className="border-blue-500/50 bg-blue-500/5">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-full bg-blue-500/10">
+                <Loader2 className="h-6 w-6 text-blue-500 animate-spin" />
+              </div>
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  {env.name}
+                  <Badge variant="secondary" className="gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Starting
+                  </Badge>
+                </CardTitle>
+                <CardDescription>
+                  Developer Edition server is starting up...
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Elapsed time</span>
+                <span className="font-mono">
+                  {Math.floor(startupElapsed / 60)}:{(startupElapsed % 60).toString().padStart(2, '0')}
+                </span>
+              </div>
+              <Progress value={Math.min((startupElapsed / 180) * 100, 95)} className="h-2" />
+              <p className="text-xs text-muted-foreground">
+                This typically takes 2-3 minutes. Starting Docker containers and running migrations...
+                {startupElapsed > 60 && " Almost there..."}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      );
+    }
+
+    // Error → show error with retry
+    if (serverStatus === 'error') {
+      return (
+        <Card className="border-red-500/50 bg-red-500/5">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-full bg-red-500/10">
+                <XCircle className="h-6 w-6 text-red-500" />
+              </div>
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  {env.name}
+                  <Badge variant="destructive">Error</Badge>
+                </CardTitle>
+                <CardDescription className="text-red-600 dark:text-red-400">
+                  {lastError || 'Failed to start server'}
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="flex gap-2">
+            <Button onClick={handleStartServer} className="flex-1">
+              <Play className="mr-2 h-4 w-4" />
+              Retry Start Server
+            </Button>
+            <Link href="/dashboard/settings">
+              <Button variant="outline">
+                <Settings className="mr-2 h-4 w-4" />
+                Settings
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      );
+    }
+
+    // Stopped → offer to start server
+    return (
+      <Card className="border-orange-500/50 bg-orange-500/5">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-full bg-orange-500/10">
+                <Server className="h-6 w-6 text-orange-500" />
+              </div>
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  {env.name}
+                  <Badge variant="secondary">Server Stopped</Badge>
+                </CardTitle>
+                <CardDescription>
+                  Start the Developer Edition server to connect
+                </CardDescription>
+              </div>
+            </div>
+            <Link href="/dashboard/settings">
+              <Button variant="outline" size="sm">
+                <Settings className="h-4 w-4 mr-2" />
+                Settings
+              </Button>
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Button onClick={handleStartServer} className="w-full">
+            <Play className="mr-2 h-4 w-4" />
+            Start Server
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // === REMOTE ENVIRONMENT - NOT CONNECTED ===
   return (
-    <Card className={isConnected ? "border-green-500/50 bg-green-500/5" : "border-orange-500/50 bg-orange-500/5"}>
+    <Card className="border-orange-500/50 bg-orange-500/5">
       <CardHeader>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className={`p-3 rounded-full ${isConnected ? "bg-green-500/10" : "bg-orange-500/10"}`}>
-              {isConnected ? (
-                <CheckCircle2 className="h-6 w-6 text-green-500" />
-              ) : (
-                <AlertCircle className="h-6 w-6 text-orange-500" />
-              )}
+            <div className="p-3 rounded-full bg-orange-500/10">
+              <AlertCircle className="h-6 w-6 text-orange-500" />
             </div>
             <div>
               <CardTitle className="text-lg flex items-center gap-2">
                 {env.name}
-                <Badge variant={isConnected ? "default" : "secondary"} className="ml-2">
-                  {isConnected ? "Connected" : "Disconnected"}
-                </Badge>
+                <Badge variant="secondary">Disconnected</Badge>
               </CardTitle>
               <CardDescription className="font-mono text-xs truncate max-w-[300px]">
                 {env.url}
@@ -194,21 +447,14 @@ function EnvironmentStatusCard({
           </Link>
         </div>
       </CardHeader>
-      {!isConnected && (
-        <CardContent>
-          <p className="text-sm text-muted-foreground mb-3">
-            {isLocalEnv 
-              ? "Click Connect in the Environments page to fetch data from this local environment."
-              : "Configure your API key to connect and fetch data from this environment."
-            }
-          </p>
-          <Link href="/dashboard/environments">
-            <Button size="sm">
-              {isLocalEnv ? "Connect to Environment" : "Configure API Key"}
-            </Button>
-          </Link>
-        </CardContent>
-      )}
+      <CardContent>
+        <p className="text-sm text-muted-foreground mb-3">
+          Configure your API key to connect and fetch data from this environment.
+        </p>
+        <Link href="/dashboard/environments">
+          <Button size="sm">Configure API Key</Button>
+        </Link>
+      </CardContent>
     </Card>
   );
 }
@@ -688,7 +934,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Environment Status */}
-      <EnvironmentStatusCard env={activeEnv} isConnected={!!isConnected} />
+      <EnvironmentStatusCard env={activeEnv} isConnected={!!isConnected} isLocalEnv={!!isLocalEnv} />
 
       {/* Local Environment Guide - only show when connected to local env */}
       {isConnected && isLocalEnv && (
