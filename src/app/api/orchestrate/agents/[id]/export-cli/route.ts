@@ -17,13 +17,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-
-const execAsync = promisify(exec);
+import { execAsync } from '@/lib/orchestrate/cli';
 
 /**
  * Extract a ZIP file to a folder using the unzip command

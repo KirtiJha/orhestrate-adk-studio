@@ -6,12 +6,9 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
 import { OrchestrateClient, OrchestrateApiError } from '@/lib/orchestrate';
 import type { OrchestrateInstance } from '@/types/orchestrate';
-
-const execAsync = promisify(exec);
+import { execAsync } from '@/lib/orchestrate/cli';
 
 /**
  * DELETE /api/orchestrate/connections/[id]

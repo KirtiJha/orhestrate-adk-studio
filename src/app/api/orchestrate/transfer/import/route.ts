@@ -7,14 +7,11 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
 import * as yaml from 'yaml';
-
-const execAsync = promisify(exec);
+import { execAsync } from '@/lib/orchestrate/cli';
 
 interface TransferImportRequest {
   componentType: 'agent' | 'tool' | 'toolkit' | 'connection';

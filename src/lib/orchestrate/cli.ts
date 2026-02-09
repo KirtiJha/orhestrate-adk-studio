@@ -106,8 +106,11 @@ function buildExtendedPath(): string {
 /**
  * Execute a CLI command with proper PATH resolution.
  * Uses the full CLI path when available and always extends PATH.
+ * 
+ * Exported so that other modules (transfer, import-cli, export-cli)
+ * can run `orchestrate` CLI commands with correct PATH in packaged apps.
  */
-function execAsync(command: string, options: { timeout?: number } = {}) {
+export function execAsync(command: string, options: { timeout?: number } = {}) {
   const cliPath = findOrchestrateCLI();
   
   // Replace bare `orchestrate` with full path if found

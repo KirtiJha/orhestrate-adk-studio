@@ -23,13 +23,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { RepositoryComponent } from '@/types/orchestrate';
-
-const execAsync = promisify(exec);
+import { execAsync } from '@/lib/orchestrate/cli';
 
 // Logger utility
 const log = {
