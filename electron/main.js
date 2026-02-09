@@ -17,10 +17,80 @@ const PORT = process.env.PORT || 3000;
 // App info
 const APP_NAME = 'Orchestrate ADK Studio';
 
+// Read GitHub Enterprise token from gh CLI config for auto-updater
+function getGHEToken() {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const os = require('os');
+    const { execSync } = require('child_process');
+
+    // Method 1: Try gh CLI command (works with keychain-stored tokens)
+    try {
+      // Build PATH to find gh CLI (same approach as orchestrate CLI)
+      const commonPaths = [
+        '/usr/local/bin',
+        '/opt/homebrew/bin',
+        '/usr/bin',
+        path.join(os.homedir(), '.local', 'bin'),
+        path.join(os.homedir(), 'bin'),
+      ];
+      const extendedPath = [...commonPaths, process.env.PATH || ''].join(':');
+      const token = execSync('gh auth token --hostname github.ibm.com', {
+        encoding: 'utf-8',
+        timeout: 5000,
+        env: { ...process.env, PATH: extendedPath },
+      }).trim();
+      if (token) {
+        console.log('GHE token loaded from gh CLI');
+        return token;
+      }
+    } catch (e) {
+      console.log('gh CLI token extraction failed:', e.message);
+    }
+
+    // Method 2: Fallback to reading hosts.yml (older gh versions)
+    const ghHostsPath = path.join(os.homedir(), '.config', 'gh', 'hosts.yml');
+    if (fs.existsSync(ghHostsPath)) {
+      const content = fs.readFileSync(ghHostsPath, 'utf-8');
+      const lines = content.split('\n');
+      let inGHESection = false;
+      for (const line of lines) {
+        if (line.match(/^github\.ibm\.com:/)) {
+          inGHESection = true;
+          continue;
+        }
+        if (inGHESection && line.match(/^\S/)) {
+          break;
+        }
+        if (inGHESection) {
+          const tokenMatch = line.match(/oauth_token:\s*(.+)/);
+          if (tokenMatch) {
+            console.log('GHE token loaded from hosts.yml');
+            return tokenMatch[1].trim();
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.log('Could not read GHE token:', e.message);
+  }
+  return null;
+}
+
 // Auto-updater (only in production builds)
 let autoUpdater;
 if (!isDev) {
   try {
+    // Set GH_TOKEN before initializing auto-updater so it can authenticate with GHE
+    const gheToken = getGHEToken();
+    if (gheToken) {
+      process.env.GH_TOKEN = gheToken;
+      console.log('GHE token loaded for auto-updater');
+    } else {
+      console.log('No GHE token found - auto-updater may not work with GitHub Enterprise');
+    }
+
     autoUpdater = require('electron-updater').autoUpdater;
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
@@ -36,9 +106,16 @@ function setupAutoUpdater() {
     return;
   }
 
+  // Log updater config for debugging
+  console.log('Auto-updater feed URL:', JSON.stringify(autoUpdater.getFeedURL()));
+  console.log('GH_TOKEN set:', !!process.env.GH_TOKEN);
+
   // Check for updates
   autoUpdater.checkForUpdates().catch((err) => {
-    console.log('Update check failed:', err.message);
+    console.error('Update check failed:', err.message);
+    if (err.message.includes('401') || err.message.includes('403') || err.message.includes('404')) {
+      console.error('This may be a GitHub Enterprise authentication issue. Ensure gh CLI is authenticated.');
+    }
   });
 
   autoUpdater.on('update-available', (info) => {
