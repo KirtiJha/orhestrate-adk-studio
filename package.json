@@ -1,6 +1,6 @@
 {
   "name": "orchestrate-adk-studio",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Unified dashboard for IBM watsonx Orchestrate - build, import, and transfer agents and tools across environments",
   "author": "IBM",
   "license": "MIT",
