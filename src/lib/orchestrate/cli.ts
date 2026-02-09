@@ -8,10 +8,13 @@
  * Uses -v (verbose) flag to get complete JSON output for tools, agents, and toolkits.
  */
 
-import { exec } from 'child_process';
+import { exec, execSync } from 'child_process';
+import { existsSync } from 'fs';
 import { promisify } from 'util';
+import { homedir } from 'os';
+import { join } from 'path';
 
-const execAsync = promisify(exec);
+const execAsyncRaw = promisify(exec);
 
 // Logger
 const log = {
@@ -19,6 +22,108 @@ const log = {
   warn: (msg: string) => console.warn(`[CLI] ${msg}`),
   error: (msg: string, err?: unknown) => console.error(`[CLI] ${msg}`, err || ''),
 };
+
+// ============================================================================
+// CLI Path Resolution
+// ============================================================================
+
+// Common paths where orchestrate CLI might be installed (matches electron/main.js)
+const COMMON_CLI_PATHS = [
+  '/usr/local/bin/orchestrate',
+  '/opt/homebrew/bin/orchestrate',
+  '/usr/bin/orchestrate',
+  join(homedir(), '.local', 'bin', 'orchestrate'),
+  join(homedir(), 'bin', 'orchestrate'),
+  join(homedir(), '.orchestrate', 'bin', 'orchestrate'),
+];
+
+// Additional directories to include in PATH when running CLI commands
+const EXTRA_PATH_DIRS = [
+  '/usr/local/bin',
+  '/opt/homebrew/bin',
+  join(homedir(), '.local', 'bin'),
+  join(homedir(), 'bin'),
+  join(homedir(), '.orchestrate', 'bin'),
+];
+
+// Cache the resolved CLI path
+let cachedCliPath: string | null = null;
+
+/**
+ * Find the full path to the orchestrate CLI binary.
+ * Checks common installation locations and falls back to `which`.
+ */
+function findOrchestrateCLI(): string | null {
+  if (cachedCliPath) return cachedCliPath;
+
+  // Check common paths directly
+  for (const cliPath of COMMON_CLI_PATHS) {
+    try {
+      if (existsSync(cliPath)) {
+        log.info(`Found orchestrate CLI at: ${cliPath}`);
+        cachedCliPath = cliPath;
+        return cliPath;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Fallback: try `which` with an extended PATH
+  try {
+    const extendedPath = buildExtendedPath();
+    const result = execSync('which orchestrate', {
+      env: { ...process.env, PATH: extendedPath },
+      timeout: 5000,
+    }).toString().trim();
+    if (result) {
+      log.info(`Found orchestrate CLI via which: ${result}`);
+      cachedCliPath = result;
+      return result;
+    }
+  } catch {
+    // ignore
+  }
+
+  log.warn('orchestrate CLI not found in any known location');
+  return null;
+}
+
+/**
+ * Build an extended PATH that includes common CLI install directories.
+ * This ensures the `orchestrate` command is found even in packaged Electron apps
+ * where the inherited PATH is minimal.
+ */
+function buildExtendedPath(): string {
+  const currentPath = process.env.PATH || '';
+  const dirs = new Set(currentPath.split(':').filter(Boolean));
+  for (const dir of EXTRA_PATH_DIRS) {
+    dirs.add(dir);
+  }
+  return Array.from(dirs).join(':');
+}
+
+/**
+ * Execute a CLI command with proper PATH resolution.
+ * Uses the full CLI path when available and always extends PATH.
+ */
+function execAsync(command: string, options: { timeout?: number } = {}) {
+  const cliPath = findOrchestrateCLI();
+  
+  // Replace bare `orchestrate` with full path if found
+  const resolvedCommand = cliPath
+    ? command.replace(/^orchestrate\b/, cliPath)
+    : command;
+  
+  const extendedPath = buildExtendedPath();
+
+  log.info(`Executing: ${resolvedCommand}`);
+
+  return execAsyncRaw(resolvedCommand, {
+    ...options,
+    env: { ...process.env, PATH: extendedPath },
+  });
+}
 
 // Tool interface matching the REST API response
 export interface CliTool {
@@ -404,9 +509,17 @@ export async function listComponentNamesCli(type: 'tools' | 'toolkits' | 'connec
  */
 export async function isCliAvailable(): Promise<boolean> {
   try {
+    // findOrchestrateCLI() checks common paths; execAsync extends PATH
     await execAsync('orchestrate --version', { timeout: 5000 });
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Clear the cached CLI path (useful when environment changes)
+ */
+export function clearCliPathCache(): void {
+  cachedCliPath = null;
 }

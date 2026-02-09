@@ -31,8 +31,37 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // For local environments, use CLI since REST API returns 404 for connections
+    // For local environments, try REST API first then fall back to CLI
     if (isLocalEnv) {
+      // Try REST API first (may work on newer ADK versions)
+      try {
+        console.log('[Connections API] Trying REST API for local environment');
+        const instance: OrchestrateInstance = {
+          id: 'local',
+          name: 'Local Developer Edition',
+          apiEndpoint,
+          apiKey: '',
+          deploymentType: 'local',
+          createdAt: new Date().toISOString(),
+        };
+
+        const client = new OrchestrateClient(instance);
+        const connections = await client.listConnections();
+        
+        if (connections && connections.length > 0) {
+          console.log(`[Connections API] REST API returned ${connections.length} connections`);
+          return NextResponse.json({
+            success: true,
+            data: connections,
+          });
+        }
+        console.log('[Connections API] REST API returned empty, trying CLI fallback');
+      } catch (restError) {
+        console.log('[Connections API] REST API failed, falling back to CLI:',
+          restError instanceof Error ? restError.message : restError);
+      }
+
+      // Fall back to CLI
       console.log('[Connections API] Using CLI for local environment');
       const cliConnections = await listConnectionsCli();
       

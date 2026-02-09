@@ -1,6 +1,9 @@
 /**
  * API Route: List Tools
  * GET /api/orchestrate/tools
+ * 
+ * For local environments: tries REST API first, falls back to CLI.
+ * For remote environments: uses REST API via OrchestrateClient.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -34,8 +37,37 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // For local environments, use CLI since REST API returns 404 for tools
+    // For local environments, try REST API first then fall back to CLI
     if (isLocalEnv) {
+      // Try REST API first (may work on newer ADK versions)
+      try {
+        console.log('[Tools API] Trying REST API for local environment');
+        const instance: OrchestrateInstance = {
+          id: "local",
+          name: "Local Developer Edition",
+          apiEndpoint,
+          apiKey: '',
+          deploymentType: "local",
+          createdAt: new Date().toISOString(),
+        };
+
+        const client = new OrchestrateClient(instance);
+        const tools = await client.listTools();
+        
+        if (tools && tools.length > 0) {
+          console.log(`[Tools API] REST API returned ${tools.length} tools`);
+          return NextResponse.json({
+            success: true,
+            data: tools,
+          });
+        }
+        console.log('[Tools API] REST API returned empty, trying CLI fallback');
+      } catch (restError) {
+        console.log('[Tools API] REST API failed, falling back to CLI:', 
+          restError instanceof Error ? restError.message : restError);
+      }
+
+      // Fall back to CLI
       console.log('[Tools API] Using CLI for local environment');
       const cliTools = await listToolsCli();
       

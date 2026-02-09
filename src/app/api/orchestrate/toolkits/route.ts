@@ -31,8 +31,37 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // For local environments, use CLI since REST API returns 404 for toolkits
+    // For local environments, try REST API first then fall back to CLI
     if (isLocalEnv) {
+      // Try REST API first (may work on newer ADK versions)
+      try {
+        console.log('[Toolkits API] Trying REST API for local environment');
+        const instance: OrchestrateInstance = {
+          id: 'local',
+          name: 'Local Developer Edition',
+          apiEndpoint,
+          apiKey: '',
+          deploymentType: 'local',
+          createdAt: new Date().toISOString(),
+        };
+
+        const client = new OrchestrateClient(instance);
+        const toolkits = await client.listToolkits();
+        
+        if (toolkits && toolkits.length > 0) {
+          console.log(`[Toolkits API] REST API returned ${toolkits.length} toolkits`);
+          return NextResponse.json({
+            success: true,
+            data: toolkits,
+          });
+        }
+        console.log('[Toolkits API] REST API returned empty, trying CLI fallback');
+      } catch (restError) {
+        console.log('[Toolkits API] REST API failed, falling back to CLI:',
+          restError instanceof Error ? restError.message : restError);
+      }
+
+      // Fall back to CLI
       console.log('[Toolkits API] Using CLI for local environment');
       const cliToolkits = await listToolkitsCli();
       
