@@ -263,9 +263,6 @@ export async function POST(
     // Execute CLI command
     const { stdout, stderr } = await execAsync(command, {
       timeout: 120000, // 2 minute timeout
-      env: {
-        ...process.env,
-      }
     });
 
     // Check if file was created

@@ -110,7 +110,7 @@ function buildExtendedPath(): string {
  * Exported so that other modules (transfer, import-cli, export-cli)
  * can run `orchestrate` CLI commands with correct PATH in packaged apps.
  */
-export function execAsync(command: string, options: { timeout?: number } = {}) {
+export function execAsync(command: string, options: { timeout?: number; env?: NodeJS.ProcessEnv } = {}) {
   const cliPath = findOrchestrateCLI();
   
   // Replace bare `orchestrate` with full path if found
@@ -122,9 +122,12 @@ export function execAsync(command: string, options: { timeout?: number } = {}) {
 
   log.info(`Executing: ${resolvedCommand}`);
 
+  // Merge caller's env with extended PATH
+  const mergedEnv = { ...process.env, ...options.env, PATH: extendedPath };
+
   return execAsyncRaw(resolvedCommand, {
     ...options,
-    env: { ...process.env, PATH: extendedPath },
+    env: mergedEnv,
   });
 }
 
