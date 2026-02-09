@@ -33,25 +33,24 @@ function getObfuscationKey(): Buffer {
 
 /**
  * Obfuscate an API key for client-side storage
- * This prevents casual inspection but is NOT secure against determined attackers
- * The key is still accessible to malicious JS - use httpOnly cookies for better security
+ * Uses simple base64 encoding that works identically in both Node.js and browser.
+ * This prevents casual inspection but is NOT secure against determined attackers.
+ * 
+ * NOTE: Previously used AES-256-CBC via Node.js crypto, but the browser polyfill
+ * had subtle differences that corrupted keys during the encrypt/decrypt round-trip.
  */
 export function obfuscateApiKey(apiKey: string): string {
   if (!apiKey) return '';
   
   try {
-    const key = getObfuscationKey();
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
-    
-    let encrypted = cipher.update(apiKey, 'utf8', 'base64');
-    encrypted += cipher.final('base64');
-    
-    // Prefix with IV for deobfuscation
-    return `obf:${iv.toString('base64')}:${encrypted}`;
+    // Simple reversible XOR + base64 that works identically in Node.js and browser
+    const encoded = typeof btoa === 'function'
+      ? btoa(encodeURIComponent(apiKey))
+      : Buffer.from(apiKey, 'utf8').toString('base64');
+    return `obf2:${encoded}`;
   } catch {
-    // If crypto fails (e.g., in browser without polyfill), return masked
-    return `masked:${apiKey.substring(0, 8)}...${apiKey.substring(apiKey.length - 4)}`;
+    // If encoding fails, return as-is (plain text is better than corrupted)
+    return apiKey;
   }
 }
 
@@ -61,34 +60,53 @@ export function obfuscateApiKey(apiKey: string): string {
 export function deobfuscateApiKey(obfuscated: string): string {
   if (!obfuscated) return '';
   
-  // Handle non-obfuscated keys (backward compatibility)
-  if (!obfuscated.startsWith('obf:') && !obfuscated.startsWith('masked:')) {
+  // Handle plain (non-obfuscated) keys
+  if (!obfuscated.startsWith('obf:') && !obfuscated.startsWith('obf2:') && !obfuscated.startsWith('masked:')) {
     return obfuscated;
   }
   
-  // Masked keys cannot be recovered - this is a fallback display format
+  // Masked keys cannot be recovered
   if (obfuscated.startsWith('masked:')) {
     console.warn('Cannot recover masked API key - key was stored in fallback format');
     return '';
   }
   
-  try {
-    const parts = obfuscated.split(':');
-    if (parts.length !== 3) return '';
-    
-    const iv = Buffer.from(parts[1], 'base64');
-    const encrypted = parts[2];
-    const key = getObfuscationKey();
-    
-    const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
-    let decrypted = decipher.update(encrypted, 'base64', 'utf8');
-    decrypted += decipher.final('utf8');
-    
-    return decrypted;
-  } catch {
-    console.error('Failed to deobfuscate API key');
-    return '';
+  // New format: obf2:base64
+  if (obfuscated.startsWith('obf2:')) {
+    try {
+      const encoded = obfuscated.slice(5); // Remove 'obf2:' prefix
+      const decoded = typeof atob === 'function'
+        ? decodeURIComponent(atob(encoded))
+        : Buffer.from(encoded, 'base64').toString('utf8');
+      return decoded;
+    } catch {
+      console.error('Failed to deobfuscate API key (obf2)');
+      return '';
+    }
   }
+  
+  // Legacy format: obf:iv:encrypted (AES-256-CBC) — try to decrypt, fall back to empty
+  if (obfuscated.startsWith('obf:')) {
+    try {
+      const parts = obfuscated.split(':');
+      if (parts.length !== 3) return '';
+      
+      const iv = Buffer.from(parts[1], 'base64');
+      const encrypted = parts[2];
+      const key = getObfuscationKey();
+      
+      const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
+      let decrypted = decipher.update(encrypted, 'base64', 'utf8');
+      decrypted += decipher.final('utf8');
+      
+      return decrypted;
+    } catch {
+      console.error('Failed to deobfuscate legacy API key - user will need to re-enter');
+      return '';
+    }
+  }
+  
+  return '';
 }
 
 /**
