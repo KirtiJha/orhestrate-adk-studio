@@ -27,6 +27,7 @@ import {
   Globe,
   User,
   Download,
+  GitCompareArrows,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -81,7 +82,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedToolkits, useCachedTools, invalidateToolkitsCache } from "@/lib/hooks/use-dashboard-data";
-import { CLICommandsCard, toolkitCommands, CLI_DOCS_URLS } from "@/components/dashboard";
+import { CLICommandsCard, toolkitCommands, CLI_DOCS_URLS, CrossEnvCompare } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { GridSkeleton } from "@/lib/performance/skeletons";
 import type { Toolkit, Tool } from "@/types/orchestrate";
@@ -157,6 +158,7 @@ interface ToolkitDetailSheetProps {
   onOpenChange: (open: boolean) => void;
   onDelete: (toolkit: ExtendedToolkit) => void;
   onExport: (toolkit: ExtendedToolkit) => void;
+  onCompare: (toolkit: ExtendedToolkit) => void;
   isExporting: boolean;
   toolsMap: Map<string, { name: string; displayName?: string }>;
   isLoadingTools: boolean;
@@ -168,6 +170,7 @@ function ToolkitDetailSheet({
   onOpenChange,
   onDelete,
   onExport,
+  onCompare,
   isExporting,
   toolsMap,
   isLoadingTools,
@@ -516,6 +519,13 @@ function ToolkitDetailSheet({
             )}
             Export
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => onCompare(toolkit)}
+          >
+            <GitCompareArrows className="mr-2 h-4 w-4" />
+            Compare
+          </Button>
           <Button 
             variant="destructive" 
             className="ml-auto"
@@ -550,6 +560,8 @@ export default function ToolkitsPage() {
   const [toolkitToDelete, setToolkitToDelete] = useState<ExtendedToolkit | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareToolkit, setCompareToolkit] = useState<ExtendedToolkit | null>(null);
 
   // Use cached toolkits data from dashboard store
   const {
@@ -1029,10 +1041,22 @@ export default function ToolkitsPage() {
         onOpenChange={setDetailsOpen}
         onDelete={handleDeleteClick}
         onExport={handleExport}
+        onCompare={(toolkit) => { setCompareToolkit(toolkit); setCompareOpen(true); }}
         isExporting={isExporting}
         toolsMap={toolsMap}
         isLoadingTools={isLoadingTools}
       />
+
+      {/* Cross-Environment Compare Dialog */}
+      {compareToolkit && (
+        <CrossEnvCompare
+          open={compareOpen}
+          onOpenChange={setCompareOpen}
+          resourceType="toolkit"
+          resourceName={compareToolkit.name}
+          resourceDisplayName={compareToolkit.displayName || compareToolkit.name}
+        />
+      )}
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

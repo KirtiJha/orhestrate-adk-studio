@@ -41,6 +41,7 @@ import {
   Palette,
   HelpCircle,
   ArrowLeftRight,
+  GitCompareArrows,
 } from "lucide-react";
 import {
   Card,
@@ -165,6 +166,15 @@ const coreFeatures = [
     color: "from-emerald-500 to-lime-500",
     iconBg: "bg-emerald-500/10",
     iconColor: "text-emerald-500",
+  },
+  {
+    icon: GitCompareArrows,
+    title: "Cross-Environment Compare",
+    description: "Diff any resource across environments with side-by-side and unified views.",
+    details: ["LCS-based diff algorithm", "Unified & split views", "Smart field normalization", "Color-coded changes"],
+    color: "from-teal-500 to-cyan-500",
+    iconBg: "bg-teal-500/10",
+    iconColor: "text-teal-500",
   },
   {
     icon: Play,
@@ -464,7 +474,7 @@ export default function AboutPage() {
                         transfer between environments, activity logs, and guided validation.
                       </p>
                       <div className="flex flex-wrap gap-2 pt-2">
-                        {["Multi-Environment", "Import & Export", "Environment Transfer", "Activity Logs"].map((tag) => (
+                        {["Multi-Environment", "Import & Export", "Environment Transfer", "Cross-Env Compare", "Activity Logs"].map((tag) => (
                           <motion.span 
                             key={tag}
                             whileHover={{ scale: 1.05 }}

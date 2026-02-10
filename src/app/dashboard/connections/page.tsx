@@ -27,6 +27,7 @@ import {
   XCircle,
   ExternalLink,
   Download,
+  GitCompareArrows,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -80,7 +81,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { toast } from "sonner";
 import { useEnvironmentStore } from "@/lib/store";
 import { useCachedConnections } from "@/lib/hooks/use-dashboard-data";
-import { CLICommandsCard, connectionCommands, CLI_DOCS_URLS } from "@/components/dashboard";
+import { CLICommandsCard, connectionCommands, CLI_DOCS_URLS, CrossEnvCompare } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton } from "@/lib/performance/skeletons";
 import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
@@ -155,12 +156,14 @@ function ConnectionDetailSheet({
   open,
   onOpenChange,
   onExport,
+  onCompare,
   isExporting,
 }: {
   connection: ExtendedConnection | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onExport: (connection: ExtendedConnection) => void;
+  onCompare: (connection: ExtendedConnection) => void;
   isExporting: boolean;
 }) {
   if (!connection) return null;
@@ -476,6 +479,13 @@ function ConnectionDetailSheet({
             )}
             Export
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => onCompare(connection)}
+          >
+            <GitCompareArrows className="mr-2 h-4 w-4" />
+            Compare
+          </Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
@@ -499,6 +509,8 @@ export default function ConnectionsPage() {
   const [selectedConnection, setSelectedConnection] = useState<ExtendedConnection | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareConnection, setCompareConnection] = useState<ExtendedConnection | null>(null);
   const [isDeleting, setIsDeleting] = useState<string | null>(null); // Track which connection is being deleted
 
   // Sort state for table columns
@@ -1097,8 +1109,20 @@ export default function ConnectionsPage() {
         open={detailsOpen}
         onOpenChange={setDetailsOpen}
         onExport={handleExport}
+        onCompare={(connection) => { setCompareConnection(connection); setCompareOpen(true); }}
         isExporting={isExporting}
       />
+
+      {/* Cross-Environment Compare Dialog */}
+      {compareConnection && (
+        <CrossEnvCompare
+          open={compareOpen}
+          onOpenChange={setCompareOpen}
+          resourceType="connection"
+          resourceName={compareConnection.name || compareConnection.app_id || ''}
+          resourceDisplayName={compareConnection.name || compareConnection.app_id}
+        />
+      )}
     </div>
   );
 }

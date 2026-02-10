@@ -26,6 +26,7 @@ import {
   FileOutput,
   Link2,
   Download,
+  GitCompareArrows,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,7 +90,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { useCachedTools, useCachedToolkits, invalidateToolsCache } from "@/lib/hooks/use-dashboard-data";
-import { CLICommandsCard, toolCommands, CLI_DOCS_URLS } from "@/components/dashboard";
+import { CLICommandsCard, toolCommands, CLI_DOCS_URLS, CrossEnvCompare } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton } from "@/lib/performance/skeletons";
 import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
@@ -162,6 +163,7 @@ interface ToolDetailSheetProps {
   onDelete: (tool: ExtendedTool) => void;
   onExport: (tool: ExtendedTool) => void;
   onExportCLI?: (tool: ExtendedTool) => void;
+  onCompare: (tool: ExtendedTool) => void;
   isExporting: boolean;
   isLocalEnv?: boolean;
 }
@@ -173,6 +175,7 @@ function ToolDetailSheet({
   onDelete,
   onExport,
   onExportCLI,
+  onCompare,
   isExporting,
   isLocalEnv = false,
 }: ToolDetailSheetProps) {
@@ -575,6 +578,13 @@ function ToolDetailSheet({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <Button
+            variant="outline"
+            onClick={() => onCompare(tool)}
+          >
+            <GitCompareArrows className="mr-2 h-4 w-4" />
+            Compare
+          </Button>
           <Button 
             variant="destructive" 
             className="ml-auto"
@@ -609,6 +619,8 @@ export default function ToolsPage() {
   const [toolToDelete, setToolToDelete] = useState<ExtendedTool | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareTool, setCompareTool] = useState<ExtendedTool | null>(null);
 
   // Check if connected to local environment
   const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
@@ -1270,8 +1282,20 @@ export default function ToolsPage() {
         onDelete={handleDeleteClick}
         onExport={handleExport}
         onExportCLI={handleExportCLI}
+        onCompare={(tool) => { setCompareTool(tool); setCompareOpen(true); }}
         isExporting={isExporting}
       />
+
+      {/* Cross-Environment Compare Dialog */}
+      {compareTool && (
+        <CrossEnvCompare
+          open={compareOpen}
+          onOpenChange={setCompareOpen}
+          resourceType="tool"
+          resourceName={compareTool.name}
+          resourceDisplayName={compareTool.displayName || compareTool.name}
+        />
+      )}
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

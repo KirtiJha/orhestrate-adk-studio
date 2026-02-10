@@ -39,6 +39,7 @@ import {
   User,
   Download,
   FileCode,
+  GitCompareArrows,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -118,7 +119,7 @@ import { toast } from "sonner";
 import { useEnvironmentStore, useRepositoryStore } from "@/lib/store";
 import { useCachedAgents, useCachedTools, invalidateAgentsCache } from "@/lib/hooks/use-dashboard-data";
 import { useActivityLogger } from "@/hooks/use-activity-logger";
-import { YamlEditor, CLICommandsCard, agentCommands, CLI_DOCS_URLS, AgentChat } from "@/components/dashboard";
+import { YamlEditor, CLICommandsCard, agentCommands, CLI_DOCS_URLS, AgentChat, CrossEnvCompare } from "@/components/dashboard";
 import { useDebouncedValue } from "@/lib/performance/debounce";
 import { TableSkeleton, GridSkeleton } from "@/lib/performance/skeletons";
 import { SortableHeader, type SortConfig } from "@/components/ui/sortable-header";
@@ -422,6 +423,7 @@ interface AgentDetailSheetProps {
   onExport: (agent: ExtendedAgent) => void;
   onExportCLI: (agent: ExtendedAgent, withDependencies: boolean) => void;
   onViewYaml: (agent: ExtendedAgent) => void;
+  onCompare: (agent: ExtendedAgent) => void;
   isDeploying: boolean;
   isExporting: boolean;
   isLocalEnv: boolean;
@@ -441,6 +443,7 @@ function AgentDetailSheet({
   onExport,
   onExportCLI,
   onViewYaml,
+  onCompare,
   isDeploying,
   isExporting,
   isLocalEnv,
@@ -499,7 +502,7 @@ function AgentDetailSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full sm:max-w-xl overflow-hidden flex flex-col p-6">
+      <SheetContent className="w-full sm:max-w-xl overflow-hidden flex flex-col p-6 pb-8">
         <SheetHeader className="pb-4">
           <div className="flex items-start gap-4">
             <div className="p-2.5 rounded-lg bg-primary/10">
@@ -968,87 +971,100 @@ function AgentDetailSheet({
         </ScrollArea>
 
         {/* Action Footer */}
-        <SheetFooter className="flex-row gap-2 mt-4 pt-4 border-t">
-          <Button 
-            variant="outline"
-            onClick={() => onViewYaml(agent)}
-          >
-            <FileCode className="mr-2 h-4 w-4" />
-            YAML
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button 
-                variant="outline"
-                disabled={isExporting}
-              >
-                {isExporting ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="mr-2 h-4 w-4" />
-                )}
-                Export
-                <ChevronDown className="ml-2 h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => onExport(agent)}>
-                <FileCode className="mr-2 h-4 w-4" />
-                Export YAML (Browser)
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => onExportCLI(agent, false)}>
-                <FileText className="mr-2 h-4 w-4" />
-                Export YAML (CLI)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onExportCLI(agent, true)}>
-                <Layers className="mr-2 h-4 w-4" />
-                Export with Dependencies (ZIP)
-                <Badge variant="secondary" className="ml-2 text-xs">CLI</Badge>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {(!agent.kind || agent.kind === 'native') && (
-            <>
-              {agent.status === 'live' ? (
+        <div className="mt-auto pt-4 pb-4 border-t shrink-0">
+          <div className="flex items-center gap-2">
+            <Button 
+              variant="outline"
+              size="sm"
+              onClick={() => onViewYaml(agent)}
+            >
+              <FileCode className="mr-1.5 h-3.5 w-3.5" />
+              YAML
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onCompare(agent)}
+            >
+              <GitCompareArrows className="mr-1.5 h-3.5 w-3.5" />
+              Compare
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button 
+                  variant="outline"
+                  size="sm"
+                  disabled={isExporting}
+                >
+                  {isExporting ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Export
+                  <ChevronDown className="ml-1 h-3 w-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => onExport(agent)}>
+                  <FileCode className="mr-2 h-4 w-4" />
+                  Export YAML (Browser)
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => onExportCLI(agent, false)}>
+                  <FileText className="mr-2 h-4 w-4" />
+                  Export YAML (CLI)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onExportCLI(agent, true)}>
+                  <Layers className="mr-2 h-4 w-4" />
+                  Export with Dependencies (ZIP)
+                  <Badge variant="secondary" className="ml-2 text-xs">CLI</Badge>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {(!agent.kind || agent.kind === 'native') && (
+              agent.status === 'live' ? (
                 <Button 
                   variant="outline" 
-                  className="flex-1"
+                  size="sm"
                   onClick={() => onUndeploy(agent)}
                   disabled={isDeploying}
                 >
                   {isDeploying ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <CircleOff className="mr-2 h-4 w-4" />
+                    <CircleOff className="mr-1.5 h-3.5 w-3.5" />
                   )}
                   Undeploy
                 </Button>
               ) : (
                 <Button 
                   variant="outline" 
-                  className="flex-1"
+                  size="sm"
                   onClick={() => onDeploy(agent)}
                   disabled={isDeploying}
                 >
                   {isDeploying ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                   ) : (
-                    <Rocket className="mr-2 h-4 w-4" />
+                    <Rocket className="mr-1.5 h-3.5 w-3.5" />
                   )}
-                  Deploy to Live
+                  Deploy
                 </Button>
-              )}
-            </>
-          )}
-          <Button 
-            variant="destructive" 
-            onClick={() => onDelete(agent)}
-          >
-            <Trash2 className="mr-2 h-4 w-4" />
-            Delete
-          </Button>
-        </SheetFooter>
+              )
+            )}
+            <div className="ml-auto">
+              <Button 
+                variant="destructive" 
+                size="sm"
+                onClick={() => onDelete(agent)}
+              >
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                Delete
+              </Button>
+            </div>
+          </div>
+        </div>
       </SheetContent>
     </Sheet>
   );
@@ -1080,6 +1096,8 @@ export default function AgentsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeploying, setIsDeploying] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareAgent, setCompareAgent] = useState<ExtendedAgent | null>(null);
 
   // Check if connected to local environment
   const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
@@ -1678,6 +1696,12 @@ export default function AgentsPage() {
       handleViewYaml(yamlAgent);
     }
   }, [yamlAgent, handleViewYaml]);
+
+  // Compare across environments
+  const handleCompare = useCallback((agent: ExtendedAgent) => {
+    setCompareAgent(agent);
+    setCompareOpen(true);
+  }, []);
 
   // Bulk selection handlers
   const toggleSelectAgent = useCallback((agentId: string) => {
@@ -2323,10 +2347,22 @@ export default function AgentsPage() {
         onExport={handleExport}
         onExportCLI={handleExportCLI}
         onViewYaml={handleViewYaml}
+        onCompare={handleCompare}
         isDeploying={isDeploying}
         isExporting={isExporting}
         isLocalEnv={isLocalEnv || false}
       />
+
+      {/* Cross-Environment Compare Dialog */}
+      {compareAgent && (
+        <CrossEnvCompare
+          open={compareOpen}
+          onOpenChange={setCompareOpen}
+          resourceType="agent"
+          resourceName={compareAgent.name}
+          resourceDisplayName={compareAgent.displayName || compareAgent.name}
+        />
+      )}
 
       {/* Import Agent Dialog */}
       {activeEnv && (

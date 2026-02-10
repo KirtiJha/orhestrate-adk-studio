@@ -4,7 +4,7 @@
 
 ### A Cross-Platform Desktop App for Managing Your IBM watsonx Orchestrate AI Agents, Tools, and Workflows
 
-[![Version](https://img.shields.io/badge/version-1.1.2-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.3-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-40-47848f?style=for-the-badge&logo=electron)](https://www.electronjs.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
@@ -45,7 +45,7 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 | **Find a specific tool** | `orchestrate tools list \| grep <name>` | Real-time search with instant results |
 | **Import from repo** | Navigate + `orchestrate agents import -f` | Browse repos, select components, one-click import || **Export agent/tool** | `orchestrate agents export <id>` | One-click export with auto-dependency bundling |
 | **Test an agent** | Write test scripts or use API | Built-in chat with thread history || **Monitor sync status** | No built-in feature | Real-time sync indicators, auto-refresh |
-| **Compare configurations** | Manual file comparison | Side-by-side view in detail panels |
+| **Compare configurations** | Manual file comparison | Cross-environment diff with unified & side-by-side views |
 
 ### Key Benefits
 
@@ -147,6 +147,12 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
   - ZIP extraction with folder structure flattening
   - Auto-add exported folder as repository
 
+- **🔍 Cross-Environment Compare**
+  - Compare any agent, tool, toolkit, or connection across environments
+  - Side-by-side and unified diff views with color-coded changes
+  - Smart normalization strips environment-specific fields (IDs, timestamps, etc.)
+  - One-click compare from any resource detail panel
+
 ### UI/UX Features
 
 - 🌓 **Dark/Light Mode** — System-aware theme with manual toggle
@@ -164,16 +170,16 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 
 ### Pre-built Binaries
 
-Download the latest release (v1.1.2) for your platform:
+Download the latest release (v1.1.3) for your platform:
 
 | Platform | Download |
 |----------|----------|
-| **macOS** (Apple Silicon) | [Orchestrate ADK Studio-1.1.2-arm64.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
-| **macOS** (Intel) | [Orchestrate ADK Studio-1.1.2.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **macOS** (Apple Silicon) | [Orchestrate ADK Studio-1.1.3-arm64.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **macOS** (Intel) | [Orchestrate ADK Studio-1.1.3.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
 | **Windows** | Coming Soon |
 | **Linux** | Coming Soon |
 
-**Latest Release:** v1.1.2 - Critical bug fix for API key corruption in Developer Edition settings
+**Latest Release:** v1.1.3 - Cross-environment Compare feature for diffing configurations across environments
 
 [View All Releases](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases)
 
@@ -480,6 +486,13 @@ npm run electron:build -- --mac --win --linux
 
 ## 🆕 Recent Improvements
 
+### v1.1.3 (February 2026)
+- ✅ **Cross-Environment Compare:** Compare any resource across environments
+  - Side-by-side and unified diff views with LCS-based diff algorithm
+  - Smart normalization strips IDs, timestamps, and environment-specific metadata
+  - Available for agents, tools, toolkits, and connections
+  - Color-coded additions, deletions, and unchanged lines
+
 ### v1.1.2 (February 2026)
 - ✅ **Critical Bug Fix:** Fixed API key corruption in Developer Edition settings
   - Replaced AES-256-CBC encryption with base64 encoding for browser compatibility
@@ -508,7 +521,7 @@ npm run electron:build -- --mac --win --linux
 
 ## 🗺️ Roadmap
 
-### Current Version (v1.1.2)
+### Current Version (v1.1.3)
 - ✅ Dashboard with resource overview
 - ✅ Agent, Tool, Toolkit, Connection management
 - ✅ Knowledge Base and Models support
@@ -521,11 +534,11 @@ npm run electron:build -- --mac --win --linux
 - ✅ **Auto-Updates** — GitHub Enterprise support with authentication
 - ✅ **Webchat Embed Generator** — Create webchat embeds for agents
 - ✅ **Settings Page** — Theme, cache, and Developer Edition configuration
+- ✅ **Cross-Environment Compare** — Diff any resource across environments with side-by-side views
 
 ### Coming Soon (v1.2.0)
 - 🔜 **Agent Builder** — Visual agent creation wizard
 - 🔜 **Tool Builder** — Create Python/OpenAPI tools visually
-- 🔜 **Diff Viewer** — Compare configurations across environments
 - 🔜 **Bulk Operations** — Select multiple resources for batch actions
 
 ### Future Plans
