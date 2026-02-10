@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Moon, Sun, HelpCircle, Wifi, WifiOff, BookOpen, Terminal, Github, ExternalLink, Loader2 } from "lucide-react";
+import { Moon, Sun, HelpCircle, Wifi, WifiOff, BookOpen, Terminal, Github, ExternalLink, Loader2, Activity } from "lucide-react";
 import { useTheme } from "next-themes";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -20,6 +21,46 @@ import { EnvironmentSelector } from "./environment-selector";
 import { ActivityLogSheet } from "./activity-log";
 import { GlobalSearch } from "./global-search";
 import { SyncStatus } from "./sync-status";
+import { useObservabilityStore } from "@/lib/store/observability-store";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+
+function ObservabilityHeaderButton() {
+  const environments = useEnvironmentStore((state) => state.environments);
+  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const envName = environments.find(e => e.name === activeEnvironmentName)?.name || 'unknown';
+  const errorCount = useObservabilityStore((s) => s.getErrorCount(envName));
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => { setMounted(true); }, []);
+
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Link href="/dashboard/observability">
+            <Button variant="ghost" size="icon" className="relative">
+              <Activity className="h-5 w-5" />
+              {mounted && errorCount > 0 && (
+                <span className={cn(
+                  "absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full text-[10px] font-bold flex items-center justify-center text-white bg-red-500"
+                )}>
+                  {errorCount > 99 ? '99+' : errorCount}
+                </span>
+              )}
+            </Button>
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent>Observability</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
 
 export function Header() {
   const { theme, setTheme } = useTheme();
@@ -97,6 +138,9 @@ export function Header() {
 
         {/* Activity Log */}
         <ActivityLogSheet />
+
+        {/* Observability */}
+        <ObservabilityHeaderButton />
 
         {/* Help dropdown */}
         <DropdownMenu>

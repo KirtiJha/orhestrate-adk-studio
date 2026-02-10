@@ -191,6 +191,15 @@ const coreFeatures = [
     iconBg: "bg-amber-500/10",
     iconColor: "text-amber-500",
   },
+  {
+    icon: Monitor,
+    title: "Observability Dashboard",
+    description: "Monitor all operations with full request/response details per environment.",
+    details: ["Auto-capture via global interceptor", "Per-environment event tracking", "Stats & category breakdown", "Filterable, sortable table", "Detail view with req/res/logs/errors", "Bookmarks & JSON export"],
+    color: "from-rose-500 to-red-500",
+    iconBg: "bg-rose-500/10",
+    iconColor: "text-rose-500",
+  },
 ];
 
 const additionalFeatures = [
@@ -198,6 +207,7 @@ const additionalFeatures = [
   { icon: Search, title: "Global Search", description: "Search everything with keyboard shortcuts (⌘K)", color: "from-amber-500 to-orange-600", bgColor: "bg-amber-500/10", textColor: "text-amber-500" },
   { icon: RefreshCw, title: "Auto-Sync", description: "Automatic sync with configurable intervals", color: "from-cyan-500 to-blue-600", bgColor: "bg-cyan-500/10", textColor: "text-cyan-500" },
   { icon: Activity, title: "Activity Logs", description: "Track all operations with detailed logging", color: "from-green-500 to-emerald-600", bgColor: "bg-green-500/10", textColor: "text-green-500" },
+  { icon: Monitor, title: "Observability", description: "Monitor every API call with request/response inspection", color: "from-red-500 to-rose-600", bgColor: "bg-red-500/10", textColor: "text-red-500" },
   { icon: Shield, title: "Security", description: "Encrypted storage, rate limiting, secure headers", color: "from-rose-500 to-pink-600", bgColor: "bg-rose-500/10", textColor: "text-rose-500" },
   { icon: Zap, title: "Performance", description: "Caching, debouncing, virtual scrolling", color: "from-yellow-500 to-amber-600", bgColor: "bg-yellow-500/10", textColor: "text-yellow-500" },
 ];
@@ -250,6 +260,11 @@ const faqItems = [
     question: "Where can I see activity logs?",
     answer: "Go to the Activity page to view a timeline of imports, transfers, and other operations with status and timestamps.",
     icon: Activity,
+  },
+  {
+    question: "How does the Observability Dashboard work?",
+    answer: "Navigate to Monitoring → Observability in the sidebar. It automatically captures every API call, CLI command, and config change with full request/response details. Data is tracked per environment with stats cards, category breakdowns, and a filterable table. Click any event to inspect headers, bodies, logs, and errors. You can bookmark events, export to JSON, and configure capture settings.",
+    icon: Monitor,
   },
   {
     question: "Can I manage multiple environments?",

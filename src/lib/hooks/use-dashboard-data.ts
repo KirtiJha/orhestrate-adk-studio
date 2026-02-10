@@ -3,9 +3,9 @@
  * Fetches all data once and caches it in the Zustand store
  */
 
-import { useCallback, useMemo } from 'react';
-import { useDashboardStore } from '@/lib/store/dashboard-store';
-import { useEnvironmentStore } from '@/lib/store/environment-store';
+import { useCallback, useMemo } from "react";
+import { useDashboardStore } from "@/lib/store/dashboard-store";
+import { useEnvironmentStore } from "@/lib/store/environment-store";
 
 interface FetchOptions {
   force?: boolean; // Force refresh even if cache is valid
@@ -14,10 +14,12 @@ interface FetchOptions {
 export function useDashboardData() {
   // Use reactive selectors instead of getActiveEnvironment() snapshot
   const environments = useEnvironmentStore((state) => state.environments);
-  const activeEnvironmentName = useEnvironmentStore((state) => state.activeEnvironmentName);
+  const activeEnvironmentName = useEnvironmentStore(
+    (state) => state.activeEnvironmentName,
+  );
   const activeEnv = useMemo(
     () => environments.find((e) => e.name === activeEnvironmentName),
-    [environments, activeEnvironmentName]
+    [environments, activeEnvironmentName],
   );
 
   const {
@@ -29,7 +31,7 @@ export function useDashboardData() {
     knowledgeBases,
     models,
     stats,
-    
+
     // Cache metadata
     agentsCache,
     toolsCache,
@@ -37,7 +39,7 @@ export function useDashboardData() {
     connectionsCache,
     knowledgeBasesCache,
     modelsCache,
-    
+
     // Cache validators
     isAgentsCacheValid,
     isToolsCacheValid,
@@ -45,11 +47,11 @@ export function useDashboardData() {
     isConnectionsCacheValid,
     isKnowledgeBasesCacheValid,
     isModelsCacheValid,
-    
+
     // State
     isInitializing,
     isInitialized,
-    
+
     // Actions
     setAgents,
     setTools,
@@ -71,24 +73,25 @@ export function useDashboardData() {
   // Build headers for API requests
   const getHeaders = useCallback((): HeadersInit | null => {
     if (!activeEnv) return null;
-    
+
     // Check if this is a local environment (no API key required)
-    const isLocalEnv = activeEnv.type === 'local' || activeEnv.url?.includes('localhost');
-    
+    const isLocalEnv =
+      activeEnv.type === "local" || activeEnv.url?.includes("localhost");
+
     // For remote environments, API key is required
     if (!isLocalEnv && !activeEnv.apiKey) return null;
-    
+
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'x-orchestrate-endpoint': activeEnv.url,
-      'x-orchestrate-deployment': activeEnv.type || 'local',
+      "Content-Type": "application/json",
+      "x-orchestrate-endpoint": activeEnv.url,
+      "x-orchestrate-deployment": activeEnv.type || "local",
     };
-    
+
     // Only include API key if present
     if (activeEnv.apiKey) {
-      headers['x-orchestrate-apikey'] = activeEnv.apiKey;
+      headers["x-orchestrate-apikey"] = activeEnv.apiKey;
     }
-    
+
     return headers;
   }, [activeEnv]);
 
@@ -96,238 +99,335 @@ export function useDashboardData() {
   const currentEnvName = activeEnv?.name || null;
 
   // Fetch agents
-  const fetchAgents = useCallback(async (options?: FetchOptions) => {
-    const headers = getHeaders();
-    if (!headers) return;
-    
-    // Skip if cache is valid for current environment and not forcing refresh
-    if (!options?.force && isAgentsCacheValid(currentEnvName || undefined)) {
-      return;
-    }
+  const fetchAgents = useCallback(
+    async (options?: FetchOptions) => {
+      const headers = getHeaders();
+      if (!headers) return;
 
-    // Skip if already fetching
-    if (agentsCache.isFetching) return;
+      // Skip if cache is valid for current environment and not forcing refresh
+      if (!options?.force && isAgentsCacheValid(currentEnvName || undefined)) {
+        return;
+      }
 
-    setAgentsCacheState({ isFetching: true, error: null });
+      // Skip if already fetching
+      if (agentsCache.isFetching) return;
 
-    try {
-      const response = await fetch('/api/orchestrate/agents', { headers });
-      const data = await response.json();
-      
-      if (response.ok && data.success) {
-        setAgents(data.data || []);
-        // Track which environment this cache belongs to
-        setAgentsCacheState({ environmentName: currentEnvName });
-      } else {
-        setAgentsCacheState({ 
-          isFetching: false, 
-          error: data.error || 'Failed to fetch agents' 
+      setAgentsCacheState({ isFetching: true, error: null });
+
+      try {
+        const response = await fetch("/api/orchestrate/agents", { headers });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          setAgents(data.data || []);
+          // Track which environment this cache belongs to
+          setAgentsCacheState({ environmentName: currentEnvName });
+        } else {
+          setAgentsCacheState({
+            isFetching: false,
+            error: data.error || "Failed to fetch agents",
+          });
+        }
+      } catch (error) {
+        setAgentsCacheState({
+          isFetching: false,
+          error:
+            error instanceof Error ? error.message : "Failed to fetch agents",
         });
       }
-    } catch (error) {
-      setAgentsCacheState({ 
-        isFetching: false, 
-        error: error instanceof Error ? error.message : 'Failed to fetch agents' 
-      });
-    }
-  }, [getHeaders, isAgentsCacheValid, agentsCache.isFetching, setAgents, setAgentsCacheState, currentEnvName]);
+    },
+    [
+      getHeaders,
+      isAgentsCacheValid,
+      agentsCache.isFetching,
+      setAgents,
+      setAgentsCacheState,
+      currentEnvName,
+    ],
+  );
 
   // Fetch tools
-  const fetchTools = useCallback(async (options?: FetchOptions) => {
-    const headers = getHeaders();
-    if (!headers) return;
-    
-    if (!options?.force && isToolsCacheValid(currentEnvName || undefined)) {
-      return;
-    }
+  const fetchTools = useCallback(
+    async (options?: FetchOptions) => {
+      const headers = getHeaders();
+      if (!headers) return;
 
-    if (toolsCache.isFetching) return;
+      if (!options?.force && isToolsCacheValid(currentEnvName || undefined)) {
+        return;
+      }
 
-    setToolsCacheState({ isFetching: true, error: null });
+      if (toolsCache.isFetching) return;
 
-    try {
-      const response = await fetch('/api/orchestrate/tools', { headers });
-      const data = await response.json();
-      
-      if (response.ok && data.success) {
-        setTools(data.data || []);
-        setToolsCacheState({ environmentName: currentEnvName });
-      } else {
-        setToolsCacheState({ 
-          isFetching: false, 
-          error: data.error || 'Failed to fetch tools' 
+      setToolsCacheState({ isFetching: true, error: null });
+
+      try {
+        const response = await fetch("/api/orchestrate/tools", { headers });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          setTools(data.data || []);
+          setToolsCacheState({ environmentName: currentEnvName });
+        } else {
+          setToolsCacheState({
+            isFetching: false,
+            error: data.error || "Failed to fetch tools",
+          });
+        }
+      } catch (error) {
+        setToolsCacheState({
+          isFetching: false,
+          error:
+            error instanceof Error ? error.message : "Failed to fetch tools",
         });
       }
-    } catch (error) {
-      setToolsCacheState({ 
-        isFetching: false, 
-        error: error instanceof Error ? error.message : 'Failed to fetch tools' 
-      });
-    }
-  }, [getHeaders, isToolsCacheValid, toolsCache.isFetching, setTools, setToolsCacheState, currentEnvName]);
+    },
+    [
+      getHeaders,
+      isToolsCacheValid,
+      toolsCache.isFetching,
+      setTools,
+      setToolsCacheState,
+      currentEnvName,
+    ],
+  );
 
   // Fetch toolkits
-  const fetchToolkits = useCallback(async (options?: FetchOptions) => {
-    const headers = getHeaders();
-    if (!headers) return;
-    
-    if (!options?.force && isToolkitsCacheValid(currentEnvName || undefined)) {
-      return;
-    }
+  const fetchToolkits = useCallback(
+    async (options?: FetchOptions) => {
+      const headers = getHeaders();
+      if (!headers) return;
 
-    if (toolkitsCache.isFetching) return;
+      if (
+        !options?.force &&
+        isToolkitsCacheValid(currentEnvName || undefined)
+      ) {
+        return;
+      }
 
-    setToolkitsCacheState({ isFetching: true, error: null });
+      if (toolkitsCache.isFetching) return;
 
-    try {
-      const response = await fetch('/api/orchestrate/toolkits', { headers });
-      const data = await response.json();
-      
-      if (response.ok && data.success) {
-        setToolkits(data.data || []);
-        setToolkitsCacheState({ environmentName: currentEnvName });
-      } else {
-        setToolkitsCacheState({ 
-          isFetching: false, 
-          error: data.error || 'Failed to fetch toolkits' 
+      setToolkitsCacheState({ isFetching: true, error: null });
+
+      try {
+        const response = await fetch("/api/orchestrate/toolkits", { headers });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          setToolkits(data.data || []);
+          setToolkitsCacheState({ environmentName: currentEnvName });
+        } else {
+          setToolkitsCacheState({
+            isFetching: false,
+            error: data.error || "Failed to fetch toolkits",
+          });
+        }
+      } catch (error) {
+        setToolkitsCacheState({
+          isFetching: false,
+          error:
+            error instanceof Error ? error.message : "Failed to fetch toolkits",
         });
       }
-    } catch (error) {
-      setToolkitsCacheState({ 
-        isFetching: false, 
-        error: error instanceof Error ? error.message : 'Failed to fetch toolkits' 
-      });
-    }
-  }, [getHeaders, isToolkitsCacheValid, toolkitsCache.isFetching, setToolkits, setToolkitsCacheState, currentEnvName]);
+    },
+    [
+      getHeaders,
+      isToolkitsCacheValid,
+      toolkitsCache.isFetching,
+      setToolkits,
+      setToolkitsCacheState,
+      currentEnvName,
+    ],
+  );
 
   // Fetch connections
-  const fetchConnections = useCallback(async (options?: FetchOptions) => {
-    const headers = getHeaders();
-    if (!headers) return;
-    
-    if (!options?.force && isConnectionsCacheValid(currentEnvName || undefined)) {
-      return;
-    }
+  const fetchConnections = useCallback(
+    async (options?: FetchOptions) => {
+      const headers = getHeaders();
+      if (!headers) return;
 
-    if (connectionsCache.isFetching) return;
+      if (
+        !options?.force &&
+        isConnectionsCacheValid(currentEnvName || undefined)
+      ) {
+        return;
+      }
 
-    setConnectionsCacheState({ isFetching: true, error: null });
+      if (connectionsCache.isFetching) return;
 
-    try {
-      const response = await fetch('/api/orchestrate/connections', { headers });
-      const data = await response.json();
-      
-      if (response.ok && data.success) {
-        setConnections(data.data || []);
-        setConnectionsCacheState({ environmentName: currentEnvName });
-      } else {
-        setConnectionsCacheState({ 
-          isFetching: false, 
-          error: data.error || 'Failed to fetch connections' 
+      setConnectionsCacheState({ isFetching: true, error: null });
+
+      try {
+        const response = await fetch("/api/orchestrate/connections", {
+          headers,
+        });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          setConnections(data.data || []);
+          setConnectionsCacheState({ environmentName: currentEnvName });
+        } else {
+          setConnectionsCacheState({
+            isFetching: false,
+            error: data.error || "Failed to fetch connections",
+          });
+        }
+      } catch (error) {
+        setConnectionsCacheState({
+          isFetching: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to fetch connections",
         });
       }
-    } catch (error) {
-      setConnectionsCacheState({ 
-        isFetching: false, 
-        error: error instanceof Error ? error.message : 'Failed to fetch connections' 
-      });
-    }
-  }, [getHeaders, isConnectionsCacheValid, connectionsCache.isFetching, setConnections, setConnectionsCacheState, currentEnvName]);
+    },
+    [
+      getHeaders,
+      isConnectionsCacheValid,
+      connectionsCache.isFetching,
+      setConnections,
+      setConnectionsCacheState,
+      currentEnvName,
+    ],
+  );
 
   // Fetch knowledge bases
-  const fetchKnowledgeBases = useCallback(async (options?: FetchOptions) => {
-    const headers = getHeaders();
-    if (!headers) return;
-    
-    if (!options?.force && isKnowledgeBasesCacheValid(currentEnvName || undefined)) {
-      return;
-    }
+  const fetchKnowledgeBases = useCallback(
+    async (options?: FetchOptions) => {
+      const headers = getHeaders();
+      if (!headers) return;
 
-    if (knowledgeBasesCache.isFetching) return;
+      if (
+        !options?.force &&
+        isKnowledgeBasesCacheValid(currentEnvName || undefined)
+      ) {
+        return;
+      }
 
-    setKnowledgeBasesCacheState({ isFetching: true, error: null });
+      if (knowledgeBasesCache.isFetching) return;
 
-    try {
-      const response = await fetch('/api/orchestrate/knowledge-bases', { headers });
-      const data = await response.json();
-      
-      if (response.ok && data.success) {
-        setKnowledgeBases(data.data || []);
-        setKnowledgeBasesCacheState({ environmentName: currentEnvName });
-      } else {
-        setKnowledgeBasesCacheState({ 
-          isFetching: false, 
-          error: data.error || 'Failed to fetch knowledge bases' 
+      setKnowledgeBasesCacheState({ isFetching: true, error: null });
+
+      try {
+        const response = await fetch("/api/orchestrate/knowledge-bases", {
+          headers,
+        });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          setKnowledgeBases(data.data || []);
+          setKnowledgeBasesCacheState({ environmentName: currentEnvName });
+        } else {
+          setKnowledgeBasesCacheState({
+            isFetching: false,
+            error: data.error || "Failed to fetch knowledge bases",
+          });
+        }
+      } catch (error) {
+        setKnowledgeBasesCacheState({
+          isFetching: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Failed to fetch knowledge bases",
         });
       }
-    } catch (error) {
-      setKnowledgeBasesCacheState({ 
-        isFetching: false, 
-        error: error instanceof Error ? error.message : 'Failed to fetch knowledge bases' 
-      });
-    }
-  }, [getHeaders, isKnowledgeBasesCacheValid, knowledgeBasesCache.isFetching, setKnowledgeBases, setKnowledgeBasesCacheState, currentEnvName]);
+    },
+    [
+      getHeaders,
+      isKnowledgeBasesCacheValid,
+      knowledgeBasesCache.isFetching,
+      setKnowledgeBases,
+      setKnowledgeBasesCacheState,
+      currentEnvName,
+    ],
+  );
 
   // Fetch models
-  const fetchModels = useCallback(async (options?: FetchOptions) => {
-    const headers = getHeaders();
-    if (!headers) return;
-    
-    if (!options?.force && isModelsCacheValid(currentEnvName || undefined)) {
-      return;
-    }
+  const fetchModels = useCallback(
+    async (options?: FetchOptions) => {
+      const headers = getHeaders();
+      if (!headers) return;
 
-    if (modelsCache.isFetching) return;
+      if (!options?.force && isModelsCacheValid(currentEnvName || undefined)) {
+        return;
+      }
 
-    setModelsCacheState({ isFetching: true, error: null });
+      if (modelsCache.isFetching) return;
 
-    try {
-      const response = await fetch('/api/orchestrate/models', { headers });
-      const data = await response.json();
-      
-      if (response.ok && data.success) {
-        // Models API returns { resources: [...] }
-        const modelsList = data.data?.resources || data.data || [];
-        setModels(modelsList);
-        setModelsCacheState({ environmentName: currentEnvName });
-      } else {
-        setModelsCacheState({ 
-          isFetching: false, 
-          error: data.error || 'Failed to fetch models' 
+      setModelsCacheState({ isFetching: true, error: null });
+
+      try {
+        const response = await fetch("/api/orchestrate/models", { headers });
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          // Models API returns { resources: [...] }
+          const modelsList = data.data?.resources || data.data || [];
+          setModels(modelsList);
+          setModelsCacheState({ environmentName: currentEnvName });
+        } else {
+          setModelsCacheState({
+            isFetching: false,
+            error: data.error || "Failed to fetch models",
+          });
+        }
+      } catch (error) {
+        setModelsCacheState({
+          isFetching: false,
+          error:
+            error instanceof Error ? error.message : "Failed to fetch models",
         });
       }
-    } catch (error) {
-      setModelsCacheState({ 
-        isFetching: false, 
-        error: error instanceof Error ? error.message : 'Failed to fetch models' 
-      });
-    }
-  }, [getHeaders, isModelsCacheValid, modelsCache.isFetching, setModels, setModelsCacheState, currentEnvName]);
+    },
+    [
+      getHeaders,
+      isModelsCacheValid,
+      modelsCache.isFetching,
+      setModels,
+      setModelsCacheState,
+      currentEnvName,
+    ],
+  );
 
   // Fetch all data
-  const fetchAllData = useCallback(async (options?: FetchOptions) => {
-    // Check if this is a local environment (no API key required)
-    const isLocalEnv = activeEnv?.type === 'local' || activeEnv?.url?.includes('localhost');
-    const hasAuth = isLocalEnv || activeEnv?.apiKey;
-    
-    // Skip if no valid auth (local env doesn't need API key)
-    if (!hasAuth) return;
-    
-    setInitializing(true);
-    
-    // Fetch all in parallel
-    await Promise.all([
-      fetchAgents(options),
-      fetchTools(options),
-      fetchToolkits(options),
-      fetchConnections(options),
-      fetchKnowledgeBases(options),
-      fetchModels(options),
-    ]);
-    
-    setInitializing(false);
-    setInitialized(true);
-  }, [activeEnv, fetchAgents, fetchTools, fetchToolkits, fetchConnections, fetchKnowledgeBases, fetchModels, setInitializing, setInitialized]);
+  const fetchAllData = useCallback(
+    async (options?: FetchOptions) => {
+      // Check if this is a local environment (no API key required)
+      const isLocalEnv =
+        activeEnv?.type === "local" || activeEnv?.url?.includes("localhost");
+      const hasAuth = isLocalEnv || activeEnv?.apiKey;
+
+      // Skip if no valid auth (local env doesn't need API key)
+      if (!hasAuth) return;
+
+      setInitializing(true);
+
+      // Fetch all in parallel
+      await Promise.all([
+        fetchAgents(options),
+        fetchTools(options),
+        fetchToolkits(options),
+        fetchConnections(options),
+        fetchKnowledgeBases(options),
+        fetchModels(options),
+      ]);
+
+      setInitializing(false);
+      setInitialized(true);
+    },
+    [
+      activeEnv,
+      fetchAgents,
+      fetchTools,
+      fetchToolkits,
+      fetchConnections,
+      fetchKnowledgeBases,
+      fetchModels,
+      setInitializing,
+      setInitialized,
+    ],
+  );
 
   // Refresh all data (force fetch)
   const refreshAllData = useCallback(() => {
@@ -346,7 +446,7 @@ export function useDashboardData() {
     knowledgeBases,
     models,
     stats,
-    
+
     // Loading states
     isInitializing,
     isInitialized,
@@ -356,7 +456,7 @@ export function useDashboardData() {
     isConnectionsLoading: connectionsCache.isFetching,
     isKnowledgeBasesLoading: knowledgeBasesCache.isFetching,
     isModelsLoading: modelsCache.isFetching,
-    
+
     // Errors
     agentsError: agentsCache.error,
     toolsError: toolsCache.error,
@@ -364,7 +464,7 @@ export function useDashboardData() {
     connectionsError: connectionsCache.error,
     knowledgeBasesError: knowledgeBasesCache.error,
     modelsError: modelsCache.error,
-    
+
     // Actions
     fetchAgents,
     fetchTools,
@@ -380,13 +480,9 @@ export function useDashboardData() {
 
 // Individual hooks that use cached data
 export function useCachedAgents() {
-  const { 
-    agents, 
-    isAgentsLoading, 
-    agentsError, 
-    fetchAgents 
-  } = useDashboardData();
-  
+  const { agents, isAgentsLoading, agentsError, fetchAgents } =
+    useDashboardData();
+
   return {
     data: agents,
     isLoading: isAgentsLoading,
@@ -396,13 +492,8 @@ export function useCachedAgents() {
 }
 
 export function useCachedTools() {
-  const { 
-    tools, 
-    isToolsLoading, 
-    toolsError, 
-    fetchTools 
-  } = useDashboardData();
-  
+  const { tools, isToolsLoading, toolsError, fetchTools } = useDashboardData();
+
   return {
     data: tools,
     isLoading: isToolsLoading,
@@ -412,13 +503,9 @@ export function useCachedTools() {
 }
 
 export function useCachedToolkits() {
-  const { 
-    toolkits, 
-    isToolkitsLoading, 
-    toolkitsError, 
-    fetchToolkits 
-  } = useDashboardData();
-  
+  const { toolkits, isToolkitsLoading, toolkitsError, fetchToolkits } =
+    useDashboardData();
+
   return {
     data: toolkits,
     isLoading: isToolkitsLoading,
@@ -428,13 +515,13 @@ export function useCachedToolkits() {
 }
 
 export function useCachedConnections() {
-  const { 
-    connections, 
-    isConnectionsLoading, 
-    connectionsError, 
-    fetchConnections 
+  const {
+    connections,
+    isConnectionsLoading,
+    connectionsError,
+    fetchConnections,
   } = useDashboardData();
-  
+
   return {
     data: connections,
     isLoading: isConnectionsLoading,
@@ -444,13 +531,13 @@ export function useCachedConnections() {
 }
 
 export function useCachedKnowledgeBases() {
-  const { 
-    knowledgeBases, 
-    isKnowledgeBasesLoading, 
-    knowledgeBasesError, 
-    fetchKnowledgeBases 
+  const {
+    knowledgeBases,
+    isKnowledgeBasesLoading,
+    knowledgeBasesError,
+    fetchKnowledgeBases,
   } = useDashboardData();
-  
+
   return {
     data: knowledgeBases,
     isLoading: isKnowledgeBasesLoading,
@@ -460,13 +547,9 @@ export function useCachedKnowledgeBases() {
 }
 
 export function useCachedModels() {
-  const { 
-    models, 
-    isModelsLoading, 
-    modelsError, 
-    fetchModels 
-  } = useDashboardData();
-  
+  const { models, isModelsLoading, modelsError, fetchModels } =
+    useDashboardData();
+
   return {
     data: models,
     isLoading: isModelsLoading,
@@ -477,50 +560,50 @@ export function useCachedModels() {
 
 // Export direct cache invalidation functions for use outside of hooks
 export function invalidateAgentsCache() {
-  useDashboardStore.getState().setAgentsCacheState({ 
+  useDashboardStore.getState().setAgentsCacheState({
     lastFetched: null,
     isFetching: false,
-    error: null 
+    error: null,
   });
 }
 
 export function invalidateToolsCache() {
-  useDashboardStore.getState().setToolsCacheState({ 
+  useDashboardStore.getState().setToolsCacheState({
     lastFetched: null,
     isFetching: false,
-    error: null 
+    error: null,
   });
 }
 
 export function invalidateToolkitsCache() {
-  useDashboardStore.getState().setToolkitsCacheState({ 
+  useDashboardStore.getState().setToolkitsCacheState({
     lastFetched: null,
     isFetching: false,
-    error: null 
+    error: null,
   });
 }
 
 export function invalidateConnectionsCache() {
-  useDashboardStore.getState().setConnectionsCacheState({ 
+  useDashboardStore.getState().setConnectionsCacheState({
     lastFetched: null,
     isFetching: false,
-    error: null 
+    error: null,
   });
 }
 
 export function invalidateKnowledgeBasesCache() {
-  useDashboardStore.getState().setKnowledgeBasesCacheState({ 
+  useDashboardStore.getState().setKnowledgeBasesCacheState({
     lastFetched: null,
     isFetching: false,
-    error: null 
+    error: null,
   });
 }
 
 export function invalidateModelsCache() {
-  useDashboardStore.getState().setModelsCacheState({ 
+  useDashboardStore.getState().setModelsCacheState({
     lastFetched: null,
     isFetching: false,
-    error: null 
+    error: null,
   });
 }
 

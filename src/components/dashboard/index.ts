@@ -12,6 +12,7 @@ export { DiffView } from './diff-view';
 export { CrossEnvCompare } from './cross-env-compare';
 export { SyncStatus } from './sync-status';
 export { AgentChat } from './agent-chat';
+export { ObservabilityDetailSheet } from './observability-detail-sheet';
 export { 
   CLICommandsCard,
   agentCommands,

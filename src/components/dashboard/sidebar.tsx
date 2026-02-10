@@ -21,6 +21,7 @@ import {
   Info,
   MessageSquare,
   ArrowLeftRight,
+  Activity,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -60,6 +61,12 @@ const navigation = [
       { name: 'Repositories', href: '/dashboard/repositories', icon: GitBranch },
       { name: 'Transfer', href: '/dashboard/transfer', icon: ArrowLeftRight },
       { name: 'Import History', href: '/dashboard/import', icon: Download },
+    ],
+  },
+  {
+    title: 'Monitoring',
+    items: [
+      { name: 'Observability', href: '/dashboard/observability', icon: Activity },
     ],
   },
   {

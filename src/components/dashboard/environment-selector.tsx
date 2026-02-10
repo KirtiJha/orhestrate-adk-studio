@@ -21,6 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useEnvironmentStore, useDashboardStore } from "@/lib/store";
 import { useDeveloperEditionStore } from "@/lib/store/developer-edition-store";
+import { useObservabilityStore } from "@/lib/store/observability-store";
 import { getElectronAPI } from "@/types/electron";
 import { toast } from "sonner";
 
@@ -110,6 +111,31 @@ export function EnvironmentSelector() {
     // Invalidate caches when switching environments
     if (envName !== activeEnvironmentName) {
       invalidateAllCaches();
+      
+      // Track environment switch in observability
+      const obsStore = useObservabilityStore.getState();
+      if (obsStore.isEnabled) {
+        obsStore.addEvent({
+          category: 'config',
+          operationType: 'switchEnvironment',
+          environment: envName,
+          source: 'environment-selector',
+          componentType: 'environment',
+          componentName: envName,
+          status: 'success',
+          severity: 'info',
+          startTime: new Date().toISOString(),
+          endTime: new Date().toISOString(),
+          duration: 0,
+          initiatedBy: 'user',
+          tags: ['environment', 'switch'],
+          metadata: {
+            previousEnvironment: activeEnvironmentName,
+            newEnvironment: envName,
+            environmentType: targetEnv?.type,
+          },
+        });
+      }
     }
     setActiveEnvironment(envName);
     setOpen(false);

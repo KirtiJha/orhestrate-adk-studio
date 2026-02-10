@@ -153,6 +153,17 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
   - Smart normalization strips environment-specific fields (IDs, timestamps, etc.)
   - One-click compare from any resource detail panel
 
+- **📡 Observability Dashboard**
+  - Comprehensive monitoring of all operations (API calls, CLI commands, navigation, config changes)
+  - Per-environment event tracking with automatic capture via global fetch interceptor
+  - Detailed event inspection with request/response bodies, headers, timings, and error details
+  - Stats overview with total operations, success/error counts, average duration, and error rate
+  - Category breakdown with visual progress bars (API, CLI, Navigation, Auth, Data, Config, System)
+  - Filterable, sortable data table with search, multi-filter by status/category/method, and tabs (All/Errors/Bookmarked)
+  - Event detail slide-over with Overview, Request, Response, Logs, and Error tabs
+  - Bookmarking, export to JSON, and configurable capture settings
+  - Sensitive header redaction (Authorization, API keys) for security
+
 ### UI/UX Features
 
 - 🌓 **Dark/Light Mode** — System-aware theme with manual toggle
@@ -163,6 +174,7 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 - 📋 **One-Click Copy** — Copy IDs, commands, and configurations easily
 - ⚙️ **Settings Page** — Theme preferences, cache management, and Developer Edition configuration
 - 🔄 **Auto-Updates** — Seamless updates with GitHub Enterprise authentication
+- 📡 **Observability** — Monitor all operations with detailed request/response inspection
 
 ---
 
@@ -278,6 +290,7 @@ Download the latest release (v1.1.4) for your platform:
 | **Environments** | Add and switch between Orchestrate environments |
 | **Transfer** | Move components between environments with validation |
 | **Import** | Import components from local repositories |
+| **Observability** | Monitor all operations with full request/response details |
 | **Settings** | Theme, cache settings, and Developer Edition server |
 | **About** | Version info, architecture, and helpful links |
 
@@ -324,6 +337,7 @@ orchestrate-adk-studio/
 │   │   └── dashboard/          # Dashboard pages
 │   │       ├── agents/         # Agent management
 │   │       ├── chat/           # Agent chat interface
+│   │       ├── observability/  # Observability monitoring
 │   │       ├── settings/       # App & Developer Edition settings
 │   │       ├── channels/       # Webchat embed generator
 │   │       └── ...             # Other resource pages
@@ -337,8 +351,10 @@ orchestrate-adk-studio/
 │   │   ├── hooks/              # Custom React hooks
 │   │   ├── store/              # Zustand state management
 │   │   │   ├── developer-edition-store.ts
+│   │   │   ├── observability-store.ts
 │   │   │   └── ...             # Other stores
 │   │   ├── orchestrate/        # Orchestrate API client
+│   │   ├── observability/      # Observability utilities & interceptors
 │   │   ├── security/           # API key obfuscation (base64)
 │   │   └── performance/        # Caching utilities
 │   └── types/                  # TypeScript type definitions
@@ -486,6 +502,18 @@ npm run electron:build -- --mac --win --linux
 
 ## 🆕 Recent Improvements
 
+### v1.1.4 (February 2026)
+- ✅ **Observability Dashboard:** Comprehensive monitoring for all operations
+  - Global fetch interceptor auto-captures all API calls with full request/response
+  - Per-environment event storage with configurable limits (100–1000 events)
+  - Stats cards: total operations, success/error counts, avg duration, error rate
+  - Category breakdown with visual progress bars
+  - Filterable, sortable table with search, multi-filter, and tabs (All/Errors/Bookmarked)
+  - Detail slide-over with Overview, Request, Response, Logs, and Error tabs
+  - Bookmarking, JSON export, sensitive header redaction
+  - Header badge with live error count
+  - Environment switch tracking
+
 ### v1.1.3 (February 2026)
 - ✅ **Cross-Environment Compare:** Compare any resource across environments
   - Side-by-side and unified diff views with LCS-based diff algorithm
@@ -521,7 +549,7 @@ npm run electron:build -- --mac --win --linux
 
 ## 🗺️ Roadmap
 
-### Current Version (v1.1.3)
+### Current Version (v1.1.4)
 - ✅ Dashboard with resource overview
 - ✅ Agent, Tool, Toolkit, Connection management
 - ✅ Knowledge Base and Models support
@@ -535,6 +563,7 @@ npm run electron:build -- --mac --win --linux
 - ✅ **Webchat Embed Generator** — Create webchat embeds for agents
 - ✅ **Settings Page** — Theme, cache, and Developer Edition configuration
 - ✅ **Cross-Environment Compare** — Diff any resource across environments with side-by-side views
+- ✅ **Observability Dashboard** — Monitor all operations with full request/response, per-environment event tracking, and detailed inspection
 
 ### Coming Soon (v1.2.0)
 - 🔜 **Agent Builder** — Visual agent creation wizard
