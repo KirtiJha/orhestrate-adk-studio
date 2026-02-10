@@ -37,13 +37,25 @@ function createInstance(request: NextRequest): OrchestrateInstance | { error: st
 }
 
 /**
+ * Normalize agent kind - CIO/cloud API may return 'agent' as a resource type,
+ * but the CLI and YAML spec expect 'native' or 'external'
+ */
+function normalizeAgentKind(kind: unknown): string {
+  const validKinds = ['native', 'external'];
+  if (typeof kind === 'string' && validKinds.includes(kind)) {
+    return kind;
+  }
+  return 'native';
+}
+
+/**
  * Convert agent data to YAML format
  */
 function agentToYaml(agent: Record<string, unknown>): string {
   // Extract relevant fields for export, excluding internal/runtime fields
   const exportFields: Record<string, unknown> = {
     spec_version: 'v1',
-    kind: agent.kind || 'native',
+    kind: normalizeAgentKind(agent.kind),
     name: agent.name,
     display_name: agent.displayName || agent.display_name,
     description: agent.description,

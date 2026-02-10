@@ -34,9 +34,6 @@ import {
   Code2,
   Play,
   FileText,
-  MousePointerClick,
-  Workflow,
-  BarChart3,
   Lock,
   Palette,
   HelpCircle,
@@ -67,7 +64,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 // Version info
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.1.4";
 const LAST_UPDATED = "February 2026";
 const APP_TYPE = "Desktop App";
 
@@ -287,10 +284,8 @@ const benefits = [
 export default function AboutPage() {
   const [activeFeature, setActiveFeature] = useState(0);
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
-  const [isHeroVisible, setIsHeroVisible] = useState(false);
 
   useEffect(() => {
-    setIsHeroVisible(true);
     
     const handleMouseMove = (e: MouseEvent) => {
       setMousePosition({ x: e.clientX, y: e.clientY });
@@ -323,7 +318,7 @@ export default function AboutPage() {
           {/* Hero Section */}
           <motion.section 
             initial="hidden"
-            animate={isHeroVisible ? "visible" : "hidden"}
+            animate="visible"
             variants={containerVariants}
             className="text-center space-y-6 py-12"
           >

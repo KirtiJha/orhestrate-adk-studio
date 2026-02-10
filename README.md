@@ -4,7 +4,7 @@
 
 ### A Cross-Platform Desktop App for Managing Your IBM watsonx Orchestrate AI Agents, Tools, and Workflows
 
-[![Version](https://img.shields.io/badge/version-1.1.3-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.4-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-40-47848f?style=for-the-badge&logo=electron)](https://www.electronjs.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
@@ -170,16 +170,16 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 
 ### Pre-built Binaries
 
-Download the latest release (v1.1.3) for your platform:
+Download the latest release (v1.1.4) for your platform:
 
 | Platform | Download |
 |----------|----------|
-| **macOS** (Apple Silicon) | [Orchestrate ADK Studio-1.1.3-arm64.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
-| **macOS** (Intel) | [Orchestrate ADK Studio-1.1.3.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **macOS** (Apple Silicon) | [Orchestrate ADK Studio-1.1.4-arm64.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **macOS** (Intel) | [Orchestrate ADK Studio-1.1.4.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
 | **Windows** | Coming Soon |
 | **Linux** | Coming Soon |
 
-**Latest Release:** v1.1.3 - Cross-environment Compare feature for diffing configurations across environments
+**Latest Release:** v1.1.4 - Fixed transfer import bug where CIO agents with kind=native failed CLI validation
 
 [View All Releases](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases)
 

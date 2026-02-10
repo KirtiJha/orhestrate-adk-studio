@@ -90,12 +90,24 @@ async function importViaCli(
   const tempFile = path.join(tempDir, `${componentName}.yaml`);
 
   try {
-    // Write YAML to temp file
-    await fs.writeFile(tempFile, yamlContent, 'utf-8');
-    console.log(`[Transfer Import CLI] Wrote temp file: ${tempFile}`);
-
     // Parse YAML for component-specific fields
     const parsedYaml = yaml.parse(yamlContent);
+
+    // Normalize agent kind before writing - CIO API may return 'agent' as resource type
+    // but CLI expects 'native' or 'external'
+    let normalizedYamlContent = yamlContent;
+    if (componentType === 'agent') {
+      const validAgentKinds = ['native', 'external'];
+      if (parsedYaml.kind && !validAgentKinds.includes(parsedYaml.kind)) {
+        console.log(`[Transfer Import CLI] Normalizing agent kind from "${parsedYaml.kind}" to "native"`);
+        parsedYaml.kind = 'native';
+        normalizedYamlContent = yaml.stringify(parsedYaml);
+      }
+    }
+
+    // Write YAML to temp file (use normalized content)
+    await fs.writeFile(tempFile, normalizedYamlContent, 'utf-8');
+    console.log(`[Transfer Import CLI] Wrote temp file: ${tempFile}`);
 
     // Build CLI command based on component type
     let command: string;
@@ -361,6 +373,10 @@ async function importViaApi(
     switch (componentType) {
       case 'agent':
         apiUrl = `${apiEndpoint}/v1/orchestrate/agents`;
+        // Normalize kind - CIO API may return 'agent' as resource type
+        const validAgentKinds = ['native', 'external'];
+        const normalizedKind = (typeof parsedYaml.kind === 'string' && validAgentKinds.includes(parsedYaml.kind))
+          ? parsedYaml.kind : 'native';
         payload = {
           name: parsedYaml.name || componentName,
           description: parsedYaml.description,
@@ -370,7 +386,7 @@ async function importViaApi(
           toolkits: parsedYaml.toolkits,
           knowledge_bases: parsedYaml.knowledge_bases,
           collaborators: parsedYaml.collaborators,
-          kind: parsedYaml.kind || 'native',
+          kind: normalizedKind,
           style: parsedYaml.style,
           spec_version: parsedYaml.spec_version,
           grounding: parsedYaml.grounding,
