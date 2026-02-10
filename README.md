@@ -4,10 +4,11 @@
 
 ### A Cross-Platform Desktop App for Managing Your IBM watsonx Orchestrate AI Agents, Tools, and Workflows
 
+[![Version](https://img.shields.io/badge/version-1.1.2-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-40-47848f?style=for-the-badge&logo=electron)](https://www.electronjs.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
-[![Platforms](https://img.shields.io/badge/Platforms-macOS%20|%20Windows%20|%20Linux-green?style=for-the-badge)]()
+[![Platforms](https://img.shields.io/badge/Platforms-macOS-green?style=for-the-badge)]()
 
 *A native desktop experience for IBM watsonx Orchestrate development*
 
@@ -130,6 +131,15 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
   - Per-agent chat history stored locally
   - Resume previous conversations anytime
   - View model and thread information
+  - Support for both cloud and local Developer Edition environments
+
+- **🖥️ Developer Edition Server**
+  - Integrated local server management from Settings
+  - Start/stop local Orchestrate server (port 4321)
+  - Automatic environment file configuration
+  - Server status monitoring with health checks
+  - Configure API keys and entitlements directly in UI
+  - Seamless switching between cloud and local environments
 
 - **📤 CLI Export**
   - Export agents and tools with full dependency bundling
@@ -145,6 +155,8 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 - 🎨 **Modern Animations** — Smooth transitions with Framer Motion
 - 🔔 **Toast Notifications** — Real-time feedback for all actions
 - 📋 **One-Click Copy** — Copy IDs, commands, and configurations easily
+- ⚙️ **Settings Page** — Theme preferences, cache management, and Developer Edition configuration
+- 🔄 **Auto-Updates** — Seamless updates with GitHub Enterprise authentication
 
 ---
 
@@ -152,13 +164,18 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 
 ### Pre-built Binaries
 
-Download the latest release for your platform:
+Download the latest release (v1.1.2) for your platform:
 
 | Platform | Download |
 |----------|----------|
-| **macOS** (Apple Silicon & Intel) | [Orchestrate ADK Studio.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases) |
-| **Windows** | [Orchestrate ADK Studio Setup.exe](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases) |
-| **Linux** | [Orchestrate ADK Studio.AppImage](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases) |
+| **macOS** (Apple Silicon) | [Orchestrate ADK Studio-1.1.2-arm64.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **macOS** (Intel) | [Orchestrate ADK Studio-1.1.2.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **Windows** | Coming Soon |
+| **Linux** | Coming Soon |
+
+**Latest Release:** v1.1.2 - Critical bug fix for API key corruption in Developer Edition settings
+
+[View All Releases](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases)
 
 ---
 
@@ -206,14 +223,33 @@ Download the latest release for your platform:
 
 ### First-Time Setup
 
+#### Option A: Cloud/Enterprise Environment
+
 1. Launch the app and navigate to **Environments** from the sidebar
 2. Click **Add Environment** and enter:
-   - **Name**: A friendly name (e.g., "Local Dev", "Production")
+   - **Name**: A friendly name (e.g., "Production", "Dev Cloud")
    - **URL**: Your Orchestrate API endpoint
-   - **Type**: Select deployment type (local, ibm_iam, mcsp, cpd)
+   - **Type**: Select deployment type (ibm_iam, mcsp, or cpd)
    - **API Key**: Your authentication key
 3. Click **Connect** to activate the environment
 4. Return to the **Dashboard** to see your resources
+
+#### Option B: Local Developer Edition
+
+1. Launch the app and navigate to **Settings** from the sidebar
+2. Scroll to the **Developer Edition** section
+3. Configure your local server:
+   - **Source**: Select `myibm` or `license_key`
+   - **Instance URL**: Your watsonx Orchestrate instance URL
+   - **API Key**: Your watsonx API key (base64 encoded)
+   - **Entitlement Key**: Your IBM Cloud Pak entitlement key (for `license_key` source)
+4. Click **Start Server** to launch the local Orchestrate server
+5. The server will be available at `http://localhost:4321`
+6. Navigate to **Environments** and add the local environment:
+   - **Name**: "Local Dev"
+   - **URL**: `http://localhost:4321`
+   - **Type**: `local`
+7. Click **Connect** and start building!
 
 ---
 
@@ -231,9 +267,12 @@ Download the latest release for your platform:
 | **Connections** | Manage API connections and credentials |
 | **Knowledge Bases** | RAG knowledge base management |
 | **Models** | Available LLM models for your agents |
+| **Channels** | Generate webchat embeds for your agents |
+| **Repositories** | Browse and manage local ADK repositories |
 | **Environments** | Add and switch between Orchestrate environments |
 | **Transfer** | Move components between environments with validation |
 | **Import** | Import components from local repositories |
+| **Settings** | Theme, cache settings, and Developer Edition server |
 | **About** | Version info, architecture, and helpful links |
 
 ### Keyboard Shortcuts
@@ -256,22 +295,46 @@ NEXT_PUBLIC_DEFAULT_ORCHESTRATE_URL=http://localhost:4321
 NEXT_PUBLIC_DEBUG=false
 ```
 
+**Note:** For Developer Edition server management, API keys and configuration are managed through the **Settings** page in the application. The app automatically creates and manages the environment file at `~/Library/Application Support/orchestrate-adk-studio/orchestrate.env`.
+
 ---
 
 ## 🏗️ Architecture
 
 ```
 orchestrate-adk-studio/
+├── electron/
+│   └── main.js                 # Electron main process
+│                                 # - Window management
+│                                 # - IPC handlers
+│                                 # - Developer Edition server lifecycle
+│                                 # - Auto-updater with GHE authentication
 ├── src/
 │   ├── app/                    # Next.js App Router pages
-│   │   ├── api/orchestrate/    # API routes (proxy to Orchestrate)
+│   │   ├── api/
+│   │   │   ├── orchestrate/    # API routes (proxy to Orchestrate)
+│   │   │   ├── filesystem/     # File system operations
+│   │   │   └── repositories/   # Repository management
 │   │   └── dashboard/          # Dashboard pages
+│   │       ├── agents/         # Agent management
+│   │       ├── chat/           # Agent chat interface
+│   │       ├── settings/       # App & Developer Edition settings
+│   │       ├── channels/       # Webchat embed generator
+│   │       └── ...             # Other resource pages
 │   ├── components/             # Reusable UI components
 │   │   ├── ui/                 # shadcn/ui components
 │   │   └── dashboard/          # Dashboard-specific components
+│   │       ├── agent-chat.tsx  # Chat interface component
+│   │       ├── import-wizard.tsx
+│   │       └── ...             # Other dashboard components
 │   ├── lib/                    # Utilities and hooks
 │   │   ├── hooks/              # Custom React hooks
-│   │   └── store/              # Zustand state management
+│   │   ├── store/              # Zustand state management
+│   │   │   ├── developer-edition-store.ts
+│   │   │   └── ...             # Other stores
+│   │   ├── orchestrate/        # Orchestrate API client
+│   │   ├── security/           # API key obfuscation (base64)
+│   │   └── performance/        # Caching utilities
 │   └── types/                  # TypeScript type definitions
 ├── public/                     # Static assets
 └── package.json
@@ -358,23 +421,28 @@ The app has built-in auto-update support using `electron-updater`. When a new ve
 4. After download, user can restart to apply the update
 5. Users can also manually check via **Help → Check for Updates...**
 
+**GitHub Enterprise Authentication:** The app automatically reads your GitHub token from the `gh` CLI using `gh auth token --hostname github.ibm.com`, so no manual token configuration is needed if you have the GitHub CLI installed and authenticated.
+
 #### Publishing a Release
 
 ```bash
 # 1. Update version
 npm version patch   # 1.0.0 → 1.0.1
 
-# 2. Set GitHub token (for IBM GitHub Enterprise)
-export GH_TOKEN=your_github_personal_access_token
+# 2. Ensure gh CLI is authenticated
+gh auth status --hostname github.ibm.com
 
-# 3. Build and publish to GitHub Releases
-npm run electron:publish:mac
+# 3. Build the app
+npm run electron:build:mac
 
-# Or publish for all platforms
-npm run electron:publish
+# 4. Create release and upload assets
+gh release create v1.x.x dist-electron/*.dmg dist-electron/*.zip dist-electron/*.blockmap dist-electron/latest-mac.yml \
+  --repo github.ibm.com/kirtijha/orchestrate-adk-studio \
+  --title "Orchestrate ADK Studio v1.x.x" \
+  --notes "Release notes here"
 ```
 
-**Note:** For IBM GitHub Enterprise (github.ibm.com), you need a Personal Access Token with `repo` scope.
+**Note:** For IBM GitHub Enterprise (github.ibm.com), you need the GitHub CLI (`gh`) installed and authenticated with a Personal Access Token that has `repo` scope.
 
 #### Creating a GitHub Personal Access Token
 
@@ -410,9 +478,37 @@ npm run electron:build -- --mac --win --linux
 
 ---
 
+## 🆕 Recent Improvements
+
+### v1.1.2 (February 2026)
+- ✅ **Critical Bug Fix:** Fixed API key corruption in Developer Edition settings
+  - Replaced AES-256-CBC encryption with base64 encoding for browser compatibility
+  - API keys no longer lose characters when stored in localStorage
+  - Maintains backward compatibility with legacy format
+
+### v1.1.1 (February 2026)
+- ✅ **Auto-Update Fix:** GitHub Enterprise authentication now works seamlessly
+  - Automatically reads token from `gh` CLI
+  - No manual token configuration needed
+
+### v1.1.0 (February 2026)
+- ✅ **CLI PATH Resolution:** Fixed all CLI command execution paths
+  - Agents, tools, toolkits, connections, transfer, import, export all working
+  - Proper PATH resolution in Electron environment
+
+### Key Features Added Since v1.0.0
+- ✅ Integrated Developer Edition server management
+- ✅ Agent chat with thread history
+- ✅ Webchat embed code generator
+- ✅ Settings page with theme and cache controls
+- ✅ Auto-update support for GitHub Enterprise
+- ✅ Secure API key storage with obfuscation
+
+---
+
 ## 🗺️ Roadmap
 
-### Current Version (v0.1.0)
+### Current Version (v1.1.2)
 - ✅ Dashboard with resource overview
 - ✅ Agent, Tool, Toolkit, Connection management
 - ✅ Knowledge Base and Models support
@@ -420,11 +516,15 @@ npm run electron:build -- --mac --win --linux
 - ✅ Repository import with dependency resolution
 - ✅ Smart caching with auto-sync
 - ✅ Dark/Light mode
+- ✅ **Agent Chat** — Test agents with thread-based conversations
+- ✅ **Developer Edition** — Integrated local server management
+- ✅ **Auto-Updates** — GitHub Enterprise support with authentication
+- ✅ **Webchat Embed Generator** — Create webchat embeds for agents
+- ✅ **Settings Page** — Theme, cache, and Developer Edition configuration
 
-### Coming Soon (v0.2.0)
+### Coming Soon (v1.2.0)
 - 🔜 **Agent Builder** — Visual agent creation wizard
 - 🔜 **Tool Builder** — Create Python/OpenAPI tools visually
-- 🔜 **Chat Playground** — Test agents directly in the dashboard
 - 🔜 **Diff Viewer** — Compare configurations across environments
 - 🔜 **Bulk Operations** — Select multiple resources for batch actions
 
