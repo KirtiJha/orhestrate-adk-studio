@@ -235,9 +235,70 @@ export async function GET(
 
     const client = new OrchestrateClient(instance);
     const agent = await client.getAgent(id);
+    const agentData = agent as unknown as Record<string, unknown>;
+
+    // Resolve tool UUIDs to names — CIO API returns tools as UUID arrays
+    // but the CLI import expects tool names
+    if (agentData.tools && Array.isArray(agentData.tools)) {
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const hasUuids = agentData.tools.some((t: unknown) => typeof t === 'string' && uuidPattern.test(t));
+      
+      if (hasUuids) {
+        try {
+          // Fetch agent's tools to get their names
+          const agentTools = await client.getAgentTools(id);
+          const toolNameMap = new Map(agentTools.map(t => [t.id, t.name]));
+          
+          agentData.tools = agentData.tools
+            .map((t: unknown) => {
+              if (typeof t === 'string' && uuidPattern.test(t)) {
+                return toolNameMap.get(t) || t;
+              }
+              return t;
+            })
+            .filter((t: unknown) => {
+              // Remove any remaining unresolved UUIDs
+              return typeof t !== 'string' || !uuidPattern.test(t);
+            });
+          
+          console.log(`[Agent Export] Resolved tool UUIDs to names: ${JSON.stringify(agentData.tools)}`);
+        } catch (err) {
+          console.warn(`[Agent Export] Could not resolve tool UUIDs, keeping as-is:`, err);
+        }
+      }
+    }
+
+    // Resolve collaborator UUIDs to names
+    if (agentData.collaborators && Array.isArray(agentData.collaborators)) {
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const hasUuids = agentData.collaborators.some((c: unknown) => typeof c === 'string' && uuidPattern.test(c));
+      
+      if (hasUuids) {
+        try {
+          // Fetch all agents to resolve collaborator IDs
+          const allAgents = await client.listAgents();
+          const agentNameMap = new Map(allAgents.map(a => [a.id, a.name]));
+          
+          agentData.collaborators = agentData.collaborators
+            .map((c: unknown) => {
+              if (typeof c === 'string' && uuidPattern.test(c)) {
+                return agentNameMap.get(c) || c;
+              }
+              return c;
+            })
+            .filter((c: unknown) => {
+              return typeof c !== 'string' || !uuidPattern.test(c);
+            });
+          
+          console.log(`[Agent Export] Resolved collaborator UUIDs to names: ${JSON.stringify(agentData.collaborators)}`);
+        } catch (err) {
+          console.warn(`[Agent Export] Could not resolve collaborator UUIDs, keeping as-is:`, err);
+        }
+      }
+    }
 
     // Convert to YAML
-    const yaml = agentToYaml(agent as unknown as Record<string, unknown>);
+    const yaml = agentToYaml(agentData);
     
     // Create filename from agent name
     const filename = `${(agent.name || 'agent').replace(/[^a-zA-Z0-9-_]/g, '_')}.yaml`;

@@ -122,10 +122,77 @@ async function importViaCli(
         // For YAML tools exported from the API, we import them as kind=yaml
         command = `orchestrate tools import -k yaml -f "${tempFile}"`;
         
-        // If the tool has app_id references, add them
-        const toolAppId = parsedYaml.app_id;
-        if (toolAppId) {
-          command += ` -a "${toolAppId}"`;
+        // Extract ALL app_id references — the tool may need connections configured
+        const toolAppIds: string[] = [];
+        
+        // Direct app_id field
+        if (parsedYaml.app_id) {
+          toolAppIds.push(parsedYaml.app_id as string);
+        }
+        
+        // Check connection_name / connection fields
+        if (parsedYaml.connection_name && !toolAppIds.includes(parsedYaml.connection_name as string)) {
+          toolAppIds.push(parsedYaml.connection_name as string);
+        }
+        if (parsedYaml.connection && typeof parsedYaml.connection === 'string' && !toolAppIds.includes(parsedYaml.connection as string)) {
+          toolAppIds.push(parsedYaml.connection as string);
+        }
+        
+        // Filter out IBM-suffixed versions for local ADK
+        const IBM_SUFFIX = '_ibm_184bdbd3';
+        const uniqueToolAppIds = [...new Set(toolAppIds)].filter(id => !id.endsWith(IBM_SUFFIX));
+        
+        // Ensure required connections are configured before importing the tool
+        // (Matching the logic from import-cli/route.ts)
+        for (const appId of uniqueToolAppIds) {
+          // Infer auth type from the app_id name
+          let inferredKind = 'basic'; // default
+          const appIdLower = appId.toLowerCase();
+          if (appIdLower.includes('oauth')) {
+            if (appIdLower.includes('client_cred') || appIdLower.includes('client_credentials')) {
+              inferredKind = 'oauth_auth_client_credentials_flow';
+            } else if (appIdLower.includes('on_behalf') || appIdLower.includes('onbehalf')) {
+              inferredKind = 'oauth_auth_on_behalf_of_flow';
+            } else {
+              inferredKind = 'oauth_auth_code_flow';
+            }
+          } else if (appIdLower.includes('bearer')) {
+            inferredKind = 'bearer';
+          } else if (appIdLower.includes('api_key') || appIdLower.includes('apikey')) {
+            inferredKind = 'api_key';
+          } else if (appIdLower.includes('key_value') || appIdLower.includes('keyvalue')) {
+            inferredKind = 'key_value';
+          } else if (appIdLower.includes('basic')) {
+            inferredKind = 'basic';
+          }
+          
+          // Configure the connection for draft environment (in case it doesn't exist or isn't configured)
+          try {
+            await execAsync(`orchestrate connections add -a "${appId}"`, { timeout: 15000 });
+            console.log(`[Transfer Import CLI] Connection "${appId}" added`);
+          } catch (addErr) {
+            const addErrMsg = addErr instanceof Error ? addErr.message : '';
+            if (!addErrMsg.includes('already exists') && !addErrMsg.includes('already registered')) {
+              console.warn(`[Transfer Import CLI] Could not add connection "${appId}": ${addErrMsg}`);
+            }
+          }
+          
+          try {
+            await execAsync(`orchestrate connections configure -a "${appId}" --env draft --type team --kind ${inferredKind}`, { timeout: 15000 });
+            console.log(`[Transfer Import CLI] Connection "${appId}" configured with kind: ${inferredKind}`);
+          } catch (configErr) {
+            const configErrMsg = configErr instanceof Error ? configErr.message : '';
+            if (!configErrMsg.includes('already configured')) {
+              console.warn(`[Transfer Import CLI] Could not configure connection "${appId}": ${configErrMsg}`);
+            }
+          }
+          
+          // Add the app-id flag to the import command
+          command += ` -a "${appId}"`;
+        }
+        
+        if (uniqueToolAppIds.length > 0) {
+          console.log(`[Transfer Import CLI] Tool "${componentName}" using app_ids: ${uniqueToolAppIds.join(', ')}`);
         }
         break;
         
@@ -160,7 +227,22 @@ async function importViaCli(
   } catch (error) {
     console.error(`[Transfer Import CLI] Error:`, error);
     
-    const errorMessage = error instanceof Error ? error.message : 'CLI import failed';
+    // Extract detailed error information including stderr
+    let errorMessage = 'CLI import failed';
+    let stderr = '';
+    
+    if (error && typeof error === 'object') {
+      const execError = error as { message?: string; stderr?: string; stdout?: string };
+      errorMessage = execError.message || errorMessage;
+      stderr = execError.stderr || '';
+      
+      // If stderr has more details than the message, append it
+      if (stderr && !errorMessage.includes(stderr)) {
+        errorMessage = `${errorMessage}\n\nCLI Error Details:\n${stderr}`;
+      }
+    } else if (error instanceof Error) {
+      errorMessage = error.message;
+    }
     
     // Check if it's an "already exists" error (which is okay for transfers)
     if (errorMessage.includes('already exists')) {

@@ -123,6 +123,8 @@ interface TransferableComponent {
   displayName?: string;
   type: ComponentType;
   description?: string;
+  /** For agents: 'native' | 'external'; for tools: 'python' | 'openapi' | 'mcp' */
+  kind?: string;
 }
 
 interface TransferResult {
@@ -148,6 +150,21 @@ interface ValidationResult {
     existsInTarget: boolean;
   }>;
   warnings: string[];
+  missingDependencies: Array<{
+    componentName: string;
+    componentType: string;
+    dependencyName: string;
+    dependencyType: string;
+    required: boolean;
+    suggestion: string;
+  }>;
+  importOrder: Array<{
+    component: TransferableComponent;
+    order: number;
+    dependsOn: string[];
+    status: 'ready' | 'blocked';
+    blockReason?: string;
+  }>;
 }
 
 interface TransferLog {
@@ -408,23 +425,25 @@ function TransferWizardDialog({
   const allComponents: TransferableComponent[] = useMemo(() => {
     const components: TransferableComponent[] = [];
 
-    (agents || []).forEach((agent: { id: string; name: string; displayName?: string; description?: string }) => {
+    (agents || []).forEach((agent: { id: string; name: string; displayName?: string; description?: string; kind?: string }) => {
       components.push({
         id: agent.id,
         name: agent.name,
         displayName: agent.displayName,
         type: "agent",
         description: agent.description,
+        kind: agent.kind || 'native',
       });
     });
 
-    (tools || []).forEach((tool: { id: string; name: string; displayName?: string; description?: string }) => {
+    (tools || []).forEach((tool: { id: string; name: string; displayName?: string; description?: string; kind?: string }) => {
       components.push({
         id: tool.id,
         name: tool.name,
         displayName: tool.displayName,
         type: "tool",
         description: tool.description,
+        kind: tool.kind,
       });
     });
 
@@ -563,6 +582,14 @@ function TransferWizardDialog({
     });
   }, []);
 
+  // Import order priority (lower = imported first, matching repository import wizard)
+  const TYPE_PRIORITY: Record<ComponentType, number> = useMemo(() => ({
+    connection: 1,
+    tool: 2,
+    toolkit: 3,
+    agent: 4,
+  }), []);
+
   // Validate transfer
   const handleValidate = useCallback(async () => {
     if (!sourceEnv || !targetEnv) return;
@@ -595,41 +622,283 @@ function TransferWizardDialog({
       const targetToolkits = Array.isArray(targetToolkitsRes) ? targetToolkitsRes : (targetToolkitsRes?.data || []);
       const targetConnections = Array.isArray(targetConnectionsRes) ? targetConnectionsRes : (targetConnectionsRes?.data || []);
 
-      // Build set of existing component names in target
-      const existingNames = new Set<string>();
-      targetAgents.forEach((a: { name: string }) => existingNames.add(`agent:${a.name}`));
-      targetTools.forEach((t: { name: string }) => existingNames.add(`tool:${t.name}`));
-      targetToolkits.forEach((tk: { name: string }) => existingNames.add(`toolkit:${tk.name}`));
-      targetConnections.forEach((c: { name: string; app_id?: string }) => {
-        existingNames.add(`connection:${c.name}`);
-        if (c.app_id) existingNames.add(`connection:${c.app_id}`);
+      // Build existing component name sets in target (by type)
+      const existingByType: Record<string, Set<string>> = {
+        agent: new Set(targetAgents.map((a: { name: string }) => a.name)),
+        tool: new Set(targetTools.map((t: { name: string }) => t.name)),
+        toolkit: new Set(targetToolkits.map((tk: { name: string }) => tk.name)),
+        connection: new Set([
+          ...targetConnections.map((c: { name: string }) => c.name),
+          ...targetConnections.map((c: { app_id?: string }) => c.app_id).filter(Boolean),
+        ]),
+      };
+
+      // Build selected component name sets (by type)
+      const selectedByType: Record<string, Set<string>> = {
+        agent: new Set<string>(),
+        tool: new Set<string>(),
+        toolkit: new Set<string>(),
+        connection: new Set<string>(),
+      };
+      for (const comp of selectedComponentsData) {
+        selectedByType[comp.type]?.add(comp.name);
+      }
+
+      // --- Dependency Extraction ---
+      // Fetch actual dependency info from the SOURCE environment APIs.
+      // The list endpoints don't return dependency details, so we must fetch
+      // per-agent tools and per-tool connections from the source.
+      
+      // Build SOURCE headers (for fetching dependency details)
+      const sourceHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+        "x-orchestrate-endpoint": sourceEnv.url,
+        "x-orchestrate-deployment": sourceEnv.type || "local",
+      };
+      if (sourceEnv.apiKey) {
+        sourceHeaders["x-orchestrate-apikey"] = sourceEnv.apiKey;
+      }
+
+      interface ComponentDep {
+        name: string;
+        type: string;
+        required: boolean;
+      }
+      const dependencyMap = new Map<string, { type: ComponentType; deps: ComponentDep[] }>();
+
+      // Build a lookup map: tool ID → tool name (from full tools list)
+      // CIO agent detail may return tool IDs (UUIDs) instead of names
+      const allToolsList = (tools || []) as Array<{ id: string; name: string; app_id?: string; connectionName?: string; connection_name?: string }>;
+      const toolIdToName = new Map<string, string>();
+      const toolNameToData = new Map<string, { app_id?: string; connectionName?: string; connection_name?: string }>();
+      for (const t of allToolsList) {
+        toolIdToName.set(t.id, t.name);
+        toolNameToData.set(t.name, { app_id: t.app_id, connectionName: t.connectionName, connection_name: t.connection_name });
+      }
+
+      // Agents: fetch agent DETAIL from source to get tools[] array
+      // The list API doesn't include tools, but GET /agents/{id} does
+      const selectedAgents = (agents || []).filter((a: { id: string }) => selectedComponents.has(a.id));
+      addLog("info", `Fetching details for ${selectedAgents.length} agent(s) from source...`);
+
+      const agentDetailFetches = selectedAgents.map(async (agent: { id: string; name: string; toolkits?: string[]; collaborators?: string[] }) => {
+        try {
+          const res = await fetch(`/api/orchestrate/agents/${agent.id}`, { headers: sourceHeaders });
+          const data = await res.json();
+          // Agent detail returns tools as AgentTool[] with { toolId, name, ... }
+          // or in some cases the tools field may contain raw IDs
+          const agentDetail = data?.data || data;
+          const rawTools: Array<{ toolId?: string; name?: string }> = agentDetail?.tools || [];
+          
+          // Resolve tool names — tools may come as objects or as UUID strings
+          const resolvedToolNames: string[] = [];
+          for (const t of rawTools) {
+            if (typeof t === 'string') {
+              // UUID string — look up in tools list
+              const name = toolIdToName.get(t) || t;
+              resolvedToolNames.push(name);
+            } else if (t.name) {
+              resolvedToolNames.push(t.name);
+            } else if (t.toolId) {
+              const name = toolIdToName.get(t.toolId) || t.toolId;
+              resolvedToolNames.push(name);
+            }
+          }
+
+          return {
+            agent: {
+              ...agent,
+              toolkits: agentDetail?.toolkits || agent.toolkits,
+              collaborators: agentDetail?.collaborators || agent.collaborators,
+            },
+            toolNames: resolvedToolNames,
+          };
+        } catch (err) {
+          console.warn(`[Validate] Failed to fetch detail for agent "${agent.name}":`, err);
+          return { agent, toolNames: [] as string[] };
+        }
       });
 
-      // Check for conflicts
+      const agentDetailResults = await Promise.all(agentDetailFetches);
+
+      for (const { agent, toolNames } of agentDetailResults) {
+        const deps: ComponentDep[] = [];
+
+        // Tool dependencies (resolved from agent detail)
+        for (const toolName of toolNames) {
+          deps.push({ name: toolName, type: 'tool', required: true });
+        }
+
+        // Toolkit dependencies
+        if (agent.toolkits && Array.isArray(agent.toolkits)) {
+          for (const tk of agent.toolkits) {
+            if (typeof tk === 'string') {
+              deps.push({ name: tk, type: 'toolkit', required: true });
+            }
+          }
+        }
+
+        // Collaborator dependencies (other agents — optional)
+        if (agent.collaborators && Array.isArray(agent.collaborators)) {
+          for (const c of agent.collaborators) {
+            if (typeof c === 'string') {
+              deps.push({ name: c, type: 'agent', required: false });
+            }
+          }
+        }
+
+        if (deps.length > 0) {
+          addLog("info", `Agent "${agent.name}" depends on: ${deps.map(d => `${d.type}:${d.name}`).join(', ')}`);
+        }
+
+        dependencyMap.set(agent.name, { type: 'agent', deps });
+      }
+
+      // Tools: depend on connections (use app_id / connection_name from list data)
+      for (const tool of (tools || []) as Array<{
+        id: string; name: string;
+        app_id?: string; connectionName?: string; connection_name?: string;
+      }>) {
+        if (!selectedComponents.has(tool.id)) continue;
+        const deps: ComponentDep[] = [];
+        const connName = tool.app_id || tool.connectionName || tool.connection_name;
+        if (connName) {
+          deps.push({ name: connName, type: 'connection', required: true });
+        }
+        dependencyMap.set(tool.name, { type: 'tool', deps });
+      }
+
+      // Also extract tool→connection deps from agent's tools (these tools may not be selected individually)
+      for (const { toolNames } of agentDetailResults) {
+        for (const toolName of toolNames) {
+          if (!dependencyMap.has(toolName)) {
+            const deps: ComponentDep[] = [];
+            // Look up connection info from the full tools list
+            const toolData = toolNameToData.get(toolName);
+            const connName = toolData?.app_id || toolData?.connectionName || toolData?.connection_name;
+            if (connName) {
+              deps.push({ name: connName, type: 'connection', required: true });
+            }
+            dependencyMap.set(toolName, { type: 'tool', deps });
+          }
+        }
+      }
+
+      // Toolkits: depend on connections
+      for (const toolkit of (toolkits || []) as Array<{
+        id: string; name: string;
+        connectionId?: string; connectionName?: string;
+      }>) {
+        if (!selectedComponents.has(toolkit.id)) continue;
+        const deps: ComponentDep[] = [];
+        const connName = toolkit.connectionName || toolkit.connectionId;
+        if (connName) {
+          deps.push({ name: connName, type: 'connection', required: true });
+        }
+        dependencyMap.set(toolkit.name, { type: 'toolkit', deps });
+      }
+
+      // Connections: leaf nodes (no dependencies)
+      for (const conn of (connections || []) as Array<{ id: string; name: string }>) {
+        if (!selectedComponents.has(conn.id)) continue;
+        dependencyMap.set(conn.name, { type: 'connection', deps: [] });
+      }
+
+      // --- Analyze Dependencies & Build Import Order ---
       const conflicts: ValidationResult["conflicts"] = [];
-      for (const component of selectedComponentsData) {
-        const key = `${component.type}:${component.name}`;
-        if (existingNames.has(key)) {
+      const missingDependencies: ValidationResult["missingDependencies"] = [];
+      const importOrder: ValidationResult["importOrder"] = [];
+      const warnings: string[] = [];
+
+      // Sort selected components by type priority (connections first, agents last)
+      const sortedComponents = [...selectedComponentsData].sort(
+        (a, b) => TYPE_PRIORITY[a.type] - TYPE_PRIORITY[b.type]
+      );
+
+      for (const component of sortedComponents) {
+        const depInfo = dependencyMap.get(component.name);
+        const deps = depInfo?.deps || [];
+        const dependsOn: string[] = [];
+        let status: 'ready' | 'blocked' = 'ready';
+        let blockReason: string | undefined;
+
+        // Check each dependency
+        for (const dep of deps) {
+          const existsInTarget = existingByType[dep.type]?.has(dep.name) || false;
+          const isSelected = selectedByType[dep.type]?.has(dep.name) || false;
+
+          if (dep.required && !existsInTarget && !isSelected) {
+            // Required dependency is missing — block this component
+            status = 'blocked';
+            blockReason = `Missing required ${dep.type}: "${dep.name}"`;
+
+            missingDependencies.push({
+              componentName: component.name,
+              componentType: component.type,
+              dependencyName: dep.name,
+              dependencyType: dep.type,
+              required: true,
+              suggestion: `Add "${dep.name}" ${dep.type} to the transfer, or ensure it exists in the target environment`,
+            });
+          } else if (isSelected && !existsInTarget) {
+            // Dependency is selected for transfer but doesn't exist yet in target
+            dependsOn.push(dep.name);
+          }
+
+          // Warn about optional missing dependencies
+          if (!dep.required && !existsInTarget && !isSelected) {
+            warnings.push(
+              `${component.type} "${component.name}" has optional dependency "${dep.name}" (${dep.type}) which is not available`
+            );
+          }
+        }
+
+        // Check for conflicts (component already exists in target)
+        const existsInTarget = existingByType[component.type]?.has(component.name) || false;
+        if (existsInTarget) {
           conflicts.push({
             componentName: component.name,
             componentType: component.type,
             existsInTarget: true,
           });
         }
+
+        importOrder.push({
+          component,
+          order: TYPE_PRIORITY[component.type],
+          dependsOn,
+          status,
+          blockReason,
+        });
       }
 
-      const warnings: string[] = [];
+      // Build warnings
       if (conflicts.length > 0) {
         warnings.push(`${conflicts.length} component(s) already exist in target environment`);
       }
+      
+      const blockedCount = importOrder.filter(i => i.status === 'blocked').length;
+      if (blockedCount > 0) {
+        warnings.unshift(`${blockedCount} component(s) have missing dependencies and cannot be transferred`);
+      }
+
+      // Can transfer if no blocked items (conflicts are handled via replace/skip)
+      const canTransfer = importOrder.every(item => item.status !== 'blocked');
 
       setValidationResult({
-        canTransfer: true,
+        canTransfer,
         conflicts,
         warnings,
+        missingDependencies,
+        importOrder,
       });
 
-      addLog("success", `Validation complete. Found ${conflicts.length} conflicts.`);
+      addLog("success", `Validation complete. ${blockedCount} blocked, ${conflicts.length} conflicts.`);
+      
+      if (blockedCount > 0) {
+        addLog("warning", `${blockedCount} component(s) are blocked due to missing dependencies`);
+      }
+      
       setStep("validate");
     } catch (error) {
       addLog("error", `Validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
@@ -639,27 +908,22 @@ function TransferWizardDialog({
     } finally {
       setIsValidating(false);
     }
-  }, [sourceEnv, targetEnv, selectedComponentsData, addLog]);
+  }, [sourceEnv, targetEnv, selectedComponentsData, selectedComponents, agents, tools, toolkits, connections, addLog, TYPE_PRIORITY]);
 
-  // Get export endpoint for a component type
-  const getExportEndpoint = (type: string, id: string) => {
-    switch (type) {
-      case "agent": return `/api/orchestrate/agents/${id}/export`;
-      case "tool": return `/api/orchestrate/tools/${id}/export`;
-      case "toolkit": return `/api/orchestrate/toolkits/${id}/export`;
-      case "connection": return `/api/orchestrate/connections/${id}/export`;
-      default: throw new Error(`Unknown component type: ${type}`);
-    }
-  };
-
-  // Execute the transfer
+  // Execute the transfer using CLI-based export/import (matching repository import flow)
   const executeTransfer = useCallback(async () => {
     if (!sourceEnv || !targetEnv) return;
 
-    // Get components to transfer (excluding skipped ones)
-    const componentsToTransfer = selectedComponentsData.filter(
-      c => conflictActions[c.name] !== 'skip'
-    );
+    // Get components to transfer (excluding skipped ones and blocked ones)
+    const componentsToTransfer = selectedComponentsData
+      .filter(c => conflictActions[c.name] !== 'skip')
+      .filter(c => {
+        // Also exclude blocked components from importOrder
+        const orderItem = validationResult?.importOrder?.find(o => o.component.id === c.id);
+        return !orderItem || orderItem.status !== 'blocked';
+      })
+      // Sort by TYPE_PRIORITY: connections(1) → tools(2) → toolkits(3) → agents(4)
+      .sort((a, b) => TYPE_PRIORITY[a.type] - TYPE_PRIORITY[b.type]);
 
     if (componentsToTransfer.length === 0) {
       toast.warning("No components to transfer", {
@@ -679,29 +943,27 @@ function TransferWizardDialog({
       status: "exporting",
     });
 
-    addLog("info", `Starting transfer of ${componentsToTransfer.length} components`);
+    addLog("info", `Starting CLI-based transfer of ${componentsToTransfer.length} components`);
+    addLog("info", `Import order: ${componentsToTransfer.map(c => `${c.type}:${c.name}`).join(' → ')}`);
 
     const results: TransferResult[] = [];
     const startTime = new Date();
 
-    // Build source headers
-    const sourceHeaders: Record<string, string> = {
+    // Build transfer headers (both source and target info needed by CLI route)
+    const transferHeaders: Record<string, string> = {
       "Content-Type": "application/json",
-      "x-orchestrate-endpoint": sourceEnv.url,
-      "x-orchestrate-deployment": sourceEnv.type || "local",
-    };
-    if (sourceEnv.apiKey) {
-      sourceHeaders["x-orchestrate-apikey"] = sourceEnv.apiKey;
-    }
-
-    // Build target headers
-    const targetHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
+      // Source environment
+      "x-source-endpoint": sourceEnv.url,
+      "x-source-deployment": sourceEnv.type || "local",
+      // Target environment
       "x-orchestrate-endpoint": targetEnv.url,
       "x-orchestrate-deployment": targetEnv.type || "local",
     };
+    if (sourceEnv.apiKey) {
+      transferHeaders["x-source-apikey"] = sourceEnv.apiKey;
+    }
     if (targetEnv.apiKey) {
-      targetHeaders["x-orchestrate-apikey"] = targetEnv.apiKey;
+      transferHeaders["x-orchestrate-apikey"] = targetEnv.apiKey;
     }
 
     for (let i = 0; i < componentsToTransfer.length; i++) {
@@ -722,66 +984,38 @@ function TransferWizardDialog({
         status: "exporting",
       });
 
-      addLog("info", `Exporting ${component.type}...`, component.name);
+      addLog("info", `[${i + 1}/${componentsToTransfer.length}] Transferring ${component.type}: "${component.name}" via CLI...`, component.name);
 
       try {
-        // Step 1: Export from source environment
-        const exportEndpoint = getExportEndpoint(component.type, component.id);
-        const exportResponse = await fetch(exportEndpoint, {
-          headers: sourceHeaders,
-        });
-
-        if (!exportResponse.ok) {
-          let errorMessage = `Export failed: ${exportResponse.statusText}`;
-          const contentType = exportResponse.headers.get('content-type');
-          if (contentType?.includes('application/json')) {
-            try {
-              const errorData = await exportResponse.json();
-              errorMessage = errorData.error || errorMessage;
-            } catch {
-              // Ignore JSON parse errors
-            }
-          }
-          throw new Error(errorMessage);
-        }
-
-        // Export returns YAML as text
-        const yamlContent = await exportResponse.text();
-
-        if (!yamlContent) {
-          throw new Error("No YAML content in export response");
-        }
-
-        addLog("success", `Exported successfully`, component.name);
-
-        setTransferProgress({
-          current: i,
-          total: componentsToTransfer.length,
-          currentComponent: component.displayName || component.name,
-          status: "importing",
-        });
-
-        addLog("info", `Importing to target...`, component.name);
-
-        // Step 2: Import to target environment
-        const importResponse = await fetch("/api/orchestrate/transfer/import", {
+        // Use the new CLI transfer route which handles:
+        // 1. Activate source CLI env → export (ZIP with source files for agents/tools)
+        // 2. Activate target CLI env → import (with requirements.txt, app_id, connection auto-configure)
+        const response = await fetch("/api/orchestrate/transfer/cli", {
           method: "POST",
-          headers: targetHeaders,
+          headers: transferHeaders,
           body: JSON.stringify({
             componentType: component.type,
             componentName: component.name,
-            yamlContent,
+            componentId: component.id,
+            agentKind: component.type === 'agent' ? (component.kind || 'native') : undefined,
+            toolKind: component.type === 'tool' ? (component.kind || 'python') : undefined,
+            conflictAction: conflictActions[component.name] || undefined,
           }),
         });
 
-        const importData = await importResponse.json();
+        const data = await response.json();
 
-        if (!importResponse.ok || !importData.success) {
-          throw new Error(importData.error || `Import failed: ${importResponse.statusText}`);
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || `Transfer failed: ${response.statusText}`);
         }
 
         const duration = Date.now() - compStartTime;
-        addLog("success", `Imported successfully (${duration}ms)`, component.name);
+        
+        if (data.warning) {
+          addLog("warning", `${data.warning} (${duration}ms)`, component.name);
+        } else {
+          addLog("success", `Transferred successfully via CLI (${duration}ms)`, component.name);
+        }
 
         results.push({
           componentName: component.name,
@@ -923,7 +1157,7 @@ function TransferWizardDialog({
         description: `${successful} succeeded, ${failed} failed`,
       });
     }
-  }, [sourceEnv, targetEnv, selectedComponentsData, conflictActions, addLog, onComplete, addActivity]);
+  }, [sourceEnv, targetEnv, selectedComponentsData, conflictActions, validationResult, TYPE_PRIORITY, addLog, onComplete, addActivity]);
 
   // Cancel transfer
   const cancelTransfer = useCallback(() => {
@@ -1172,16 +1406,57 @@ function TransferWizardDialog({
           <div className="space-y-3">
             <div className="text-center">
               <h3 className="font-semibold mb-1">Validation Results</h3>
-              <p className="text-xs text-muted-foreground">Resolve conflicts before proceeding</p>
+              <p className="text-xs text-muted-foreground">Resolve conflicts and dependencies</p>
             </div>
 
             {validationResult && (
               <>
-                {validationResult.conflicts.length === 0 ? (
+                {/* Overall status */}
+                {validationResult.missingDependencies.length === 0 && validationResult.conflicts.length === 0 ? (
                   <Alert className="bg-green-500/5 border-green-500/20 py-2">
                     <CheckCircle className="h-4 w-4 text-green-500" />
                     <AlertDescription className="text-sm">
                       All {selectedComponentsData.length} components ready to transfer
+                    </AlertDescription>
+                  </Alert>
+                ) : validationResult.missingDependencies.length > 0 ? (
+                  <Alert className="bg-red-500/5 border-red-500/20 py-2">
+                    <XCircle className="h-4 w-4 text-red-500" />
+                    <AlertDescription className="text-sm flex items-center justify-between">
+                      <span>{validationResult.missingDependencies.length} missing dependency(ies)</span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 text-xs px-2 ml-2 border-blue-500/30 text-blue-500 hover:bg-blue-500/10"
+                        onClick={() => {
+                          const missingDeps = validationResult.missingDependencies;
+                          const newSelected = new Set(selectedComponents);
+                          let addedCount = 0;
+                          for (const dep of missingDeps) {
+                            const match = allComponents.find(
+                              c => c.name === dep.dependencyName && c.type === dep.dependencyType
+                            );
+                            if (match && !newSelected.has(match.id)) {
+                              newSelected.add(match.id);
+                              addedCount++;
+                            }
+                          }
+                          if (addedCount > 0) {
+                            setSelectedComponents(newSelected);
+                            setValidationResult(null);
+                            toast.success(`Added ${addedCount} missing component(s)`, {
+                              description: "Click Re-validate to check dependencies again",
+                            });
+                          } else {
+                            toast.warning("Components not found in source", {
+                              description: "The missing dependencies may not be available in the source environment",
+                            });
+                          }
+                        }}
+                      >
+                        <Plus className="h-3 w-3 mr-1" />
+                        Add All
+                      </Button>
                     </AlertDescription>
                   </Alert>
                 ) : (
@@ -1193,50 +1468,160 @@ function TransferWizardDialog({
                   </Alert>
                 )}
 
-                {validationResult.conflicts.length > 0 && (
-                  <ScrollArea className="h-[200px] pr-2">
-                    <div className="space-y-1.5">
-                      {validationResult.conflicts.map((conflict, index) => {
-                        const config = componentTypes[conflict.componentType as ComponentType];
-                        const Icon = config?.icon || Package;
-                        const action = conflictActions[conflict.componentName];
+                <ScrollArea className="h-[220px] pr-2">
+                  <div className="space-y-3">
+                    {/* Missing Dependencies section */}
+                    {validationResult.missingDependencies.length > 0 && (
+                      <div>
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <XCircle className="h-3.5 w-3.5 text-red-500" />
+                          <span className="text-xs font-medium text-red-500">Blocked — Missing Dependencies</span>
+                        </div>
+                        <div className="space-y-1">
+                          {validationResult.missingDependencies.map((dep, index) => {
+                            const config = componentTypes[dep.componentType as ComponentType];
+                            const Icon = config?.icon || Package;
+                            const depConfig = componentTypes[dep.dependencyType as ComponentType];
+                            const DepIcon = depConfig?.icon || Package;
+                            return (
+                              <div key={index} className="p-2 rounded-lg bg-red-500/5 border border-red-500/10 text-xs">
+                                <div className="flex items-center gap-1.5">
+                                  <Icon className={`h-3 w-3 ${config?.color || ''} shrink-0`} />
+                                  <span className="font-medium">{dep.componentName}</span>
+                                  <ArrowRight className="h-3 w-3 text-muted-foreground" />
+                                  <DepIcon className={`h-3 w-3 ${depConfig?.color || ''} shrink-0`} />
+                                  <span className="text-red-500">{dep.dependencyName}</span>
+                                  <Badge variant="outline" className="text-[10px] h-4">{dep.dependencyType}</Badge>
+                                  {(() => {
+                                    const match = allComponents.find(
+                                      c => c.name === dep.dependencyName && c.type === dep.dependencyType
+                                    );
+                                    const isAlreadyAdded = match && selectedComponents.has(match.id);
+                                    return match ? (
+                                      <Button
+                                        size="sm"
+                                        variant={isAlreadyAdded ? "secondary" : "outline"}
+                                        className={`h-5 text-[10px] px-1.5 ml-auto shrink-0 ${
+                                          isAlreadyAdded
+                                            ? 'text-green-500 border-green-500/30'
+                                            : 'text-blue-500 border-blue-500/30 hover:bg-blue-500/10'
+                                        }`}
+                                        disabled={isAlreadyAdded}
+                                        onClick={() => {
+                                          setSelectedComponents(prev => {
+                                            const next = new Set(prev);
+                                            next.add(match.id);
+                                            return next;
+                                          });
+                                          setValidationResult(null);
+                                          toast.success(`Added "${dep.dependencyName}" to transfer`);
+                                        }}
+                                      >
+                                        {isAlreadyAdded ? (
+                                          <><Check className="h-3 w-3 mr-0.5" />Added</>
+                                        ) : (
+                                          <><Plus className="h-3 w-3 mr-0.5" />Add</>
+                                        )}
+                                      </Button>
+                                    ) : (
+                                      <span className="text-[10px] text-muted-foreground ml-auto">Not in source</span>
+                                    );
+                                  })()}
+                                </div>
+                                <p className="text-muted-foreground mt-1 ml-4">{dep.suggestion}</p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-                        return (
-                          <div
-                            key={`${conflict.componentType}-${conflict.componentName}-${index}`}
-                            className="flex items-center gap-2 p-2 rounded-lg bg-amber-500/5 border border-amber-500/10"
-                          >
-                            <Icon className={`h-3.5 w-3.5 ${config?.color || 'text-muted-foreground'} shrink-0`} />
-                            <span className="text-sm flex-1 truncate">{conflict.componentName}</span>
-                            <div className="flex gap-1 shrink-0">
-                              <Button
-                                size="sm"
-                                variant={action === 'replace' ? 'default' : 'outline'}
-                                className="h-6 text-xs px-2"
-                                onClick={() => setConflictActions(prev => ({ ...prev, [conflict.componentName]: 'replace' }))}
+                    {/* Conflicts section */}
+                    {validationResult.conflicts.length > 0 && (
+                      <div>
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <TriangleAlert className="h-3.5 w-3.5 text-amber-500" />
+                          <span className="text-xs font-medium text-amber-500">Conflicts — Already Exist in Target</span>
+                        </div>
+                        <div className="space-y-1">
+                          {validationResult.conflicts.map((conflict, index) => {
+                            const config = componentTypes[conflict.componentType as ComponentType];
+                            const Icon = config?.icon || Package;
+                            const action = conflictActions[conflict.componentName];
+                            return (
+                              <div
+                                key={`${conflict.componentType}-${conflict.componentName}-${index}`}
+                                className="flex items-center gap-2 p-2 rounded-lg bg-amber-500/5 border border-amber-500/10"
                               >
-                                Replace
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant={action === 'skip' ? 'secondary' : 'outline'}
-                                className="h-6 text-xs px-2"
-                                onClick={() => setConflictActions(prev => ({ ...prev, [conflict.componentName]: 'skip' }))}
-                              >
-                                Skip
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </ScrollArea>
-                )}
+                                <Icon className={`h-3.5 w-3.5 ${config?.color || 'text-muted-foreground'} shrink-0`} />
+                                <span className="text-sm flex-1 truncate">{conflict.componentName}</span>
+                                <div className="flex gap-1 shrink-0">
+                                  <Button
+                                    size="sm"
+                                    variant={action === 'replace' ? 'default' : 'outline'}
+                                    className="h-6 text-xs px-2"
+                                    onClick={() => setConflictActions(prev => ({ ...prev, [conflict.componentName]: 'replace' }))}
+                                  >
+                                    Replace
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant={action === 'skip' ? 'secondary' : 'outline'}
+                                    className="h-6 text-xs px-2"
+                                    onClick={() => setConflictActions(prev => ({ ...prev, [conflict.componentName]: 'skip' }))}
+                                  >
+                                    Skip
+                                  </Button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-                <div className="grid grid-cols-3 gap-2 text-xs p-2 bg-muted/50 rounded-lg">
+                    {/* Import order preview */}
+                    {validationResult.importOrder.length > 0 && (
+                      <div>
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <FileText className="h-3.5 w-3.5 text-blue-500" />
+                          <span className="text-xs font-medium text-blue-500">Import Order</span>
+                          <span className="text-[10px] text-muted-foreground">(connections → tools → toolkits → agents)</span>
+                        </div>
+                        <div className="space-y-0.5">
+                          {validationResult.importOrder
+                            .filter(item => item.status !== 'blocked' && conflictActions[item.component.name] !== 'skip')
+                            .map((item, index) => {
+                              const config = componentTypes[item.component.type];
+                              const Icon = config?.icon || Package;
+                              return (
+                                <div key={item.component.id} className="flex items-center gap-2 p-1.5 rounded text-xs">
+                                  <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-medium shrink-0">
+                                    {index + 1}
+                                  </span>
+                                  <Icon className={`h-3 w-3 ${config?.color || ''} shrink-0`} />
+                                  <span className="truncate">{item.component.displayName || item.component.name}</span>
+                                  {item.dependsOn.length > 0 && (
+                                    <span className="text-[10px] text-muted-foreground ml-auto shrink-0">
+                                      depends on: {item.dependsOn.join(', ')}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </ScrollArea>
+
+                <div className="grid grid-cols-4 gap-2 text-xs p-2 bg-muted/50 rounded-lg">
                   <div>Total: <span className="font-medium">{selectedComponentsData.length}</span></div>
-                  <div>Transfer: <span className="font-medium text-green-500">
-                    {selectedComponentsData.length - Object.values(conflictActions).filter(a => a === 'skip').length}
+                  <div>Ready: <span className="font-medium text-green-500">
+                    {validationResult.importOrder.filter(i => i.status === 'ready' && conflictActions[i.component.name] !== 'skip').length}
+                  </span></div>
+                  <div>Blocked: <span className="font-medium text-red-500">
+                    {validationResult.importOrder.filter(i => i.status === 'blocked').length}
                   </span></div>
                   <div>Skip: <span className="font-medium text-muted-foreground">
                     {Object.values(conflictActions).filter(a => a === 'skip').length}
@@ -1248,11 +1633,14 @@ function TransferWizardDialog({
         );
 
       case "review":
+        // Order types by import priority: connections → tools → toolkits → agents
+        const orderedTypes: ComponentType[] = ["connection", "tool", "toolkit", "agent"];
+        
         return (
           <div className="space-y-3">
             <div className="text-center">
               <h3 className="font-semibold mb-1">Review Transfer</h3>
-              <p className="text-xs text-muted-foreground">Confirm details before starting</p>
+              <p className="text-xs text-muted-foreground">Components will be imported in dependency order</p>
             </div>
 
             <div className="grid grid-cols-3 gap-3 items-center">
@@ -1265,7 +1653,7 @@ function TransferWizardDialog({
 
             <ScrollArea className="h-[180px] pr-2">
               <div className="space-y-2">
-                {(Object.keys(componentTypes) as ComponentType[]).map((type) => {
+                {orderedTypes.map((type, groupIndex) => {
                   const config = componentTypes[type];
                   const Icon = config.icon;
                   const comps = selectedComponentsData.filter(c => c.type === type && conflictActions[c.name] !== 'skip');
@@ -1275,6 +1663,9 @@ function TransferWizardDialog({
                   return (
                     <div key={type} className={`p-2 rounded-lg ${config.bgColor} ${config.borderColor} border`}>
                       <div className="flex items-center gap-2 mb-1">
+                        <span className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-medium shrink-0">
+                          {groupIndex + 1}
+                        </span>
                         <Icon className={`h-3.5 w-3.5 ${config.color}`} />
                         <span className="text-sm font-medium">{config.label}</span>
                         <Badge variant="secondary" className="ml-auto text-xs h-5">{comps.length}</Badge>
@@ -1426,7 +1817,7 @@ function TransferWizardDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={handleCloseAttempt}>
-        <DialogContent className="sm:max-w-[600px]" onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
+        <DialogContent className="sm:max-w-[750px] max-h-[85vh] overflow-y-auto" onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ArrowLeftRight className="h-4 w-4" />
@@ -1466,23 +1857,40 @@ function TransferWizardDialog({
                 <Button variant="outline" onClick={prevStep} disabled={step === "target"}>
                   Back
                 </Button>
-                <Button onClick={nextStep} disabled={!canProceed || isValidating}>
-                  {isValidating ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Validating...
-                    </>
-                  ) : step === "review" ? (
-                    <>
-                      <Play className="h-4 w-4 mr-2" />
-                      Start Transfer
-                    </>
-                  ) : step === "select" ? (
-                    "Validate"
-                  ) : (
-                    "Continue"
+                <div className="flex gap-2">
+                  {step === "validate" && !validationResult && (
+                    <Button onClick={handleValidate} disabled={isValidating} variant="secondary">
+                      {isValidating ? (
+                        <>
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          Validating...
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="h-4 w-4 mr-2" />
+                          Re-validate
+                        </>
+                      )}
+                    </Button>
                   )}
-                </Button>
+                  <Button onClick={nextStep} disabled={!canProceed || isValidating}>
+                    {isValidating ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Validating...
+                      </>
+                    ) : step === "review" ? (
+                      <>
+                        <Play className="h-4 w-4 mr-2" />
+                        Start Transfer
+                      </>
+                    ) : step === "select" ? (
+                      "Validate"
+                    ) : (
+                      "Continue"
+                    )}
+                  </Button>
+                </div>
               </>
             )}
           </div>
