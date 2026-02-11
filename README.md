@@ -4,7 +4,7 @@
 
 ### A Cross-Platform Desktop App for Managing Your IBM watsonx Orchestrate AI Agents, Tools, and Workflows
 
-[![Version](https://img.shields.io/badge/version-1.1.4-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.5-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-40-47848f?style=for-the-badge&logo=electron)](https://www.electronjs.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
@@ -156,6 +156,10 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 - **📡 Observability Dashboard**
   - Comprehensive monitoring of all operations (API calls, CLI commands, navigation, config changes)
   - Per-environment event tracking with automatic capture via global fetch interceptor
+  - **IndexedDB storage** (via Dexie.js) for practically unlimited capacity — no more localStorage quota errors
+  - Smart body truncation (50 KB cap) preserving top-level structure with truncation markers
+  - Configurable retention policy (default 7 days) with automatic purge on startup
+  - Automatic one-time migration from localStorage to IndexedDB on upgrade
   - Detailed event inspection with request/response bodies, headers, timings, and error details
   - Stats overview with total operations, success/error counts, average duration, and error rate
   - Category breakdown with visual progress bars (API, CLI, Navigation, Auth, Data, Config, System)
@@ -354,7 +358,7 @@ orchestrate-adk-studio/
 │   │   │   ├── observability-store.ts
 │   │   │   └── ...             # Other stores
 │   │   ├── orchestrate/        # Orchestrate API client
-│   │   ├── observability/      # Observability utilities & interceptors
+│   │   ├── observability/      # Observability IndexedDB layer & interceptors
 │   │   ├── security/           # API key obfuscation (base64)
 │   │   └── performance/        # Caching utilities
 │   └── types/                  # TypeScript type definitions
@@ -373,6 +377,7 @@ orchestrate-adk-studio/
 | **Tailwind CSS 4** | Utility-first styling |
 | **shadcn/ui** | High-quality UI components |
 | **Zustand** | Lightweight state management |
+| **Dexie.js** | Type-safe IndexedDB wrapper |
 | **Framer Motion** | Smooth animations |
 | **Lucide React** | Beautiful icons |
 
@@ -502,6 +507,15 @@ npm run electron:build -- --mac --win --linux
 
 ## 🆕 Recent Improvements
 
+### v1.1.5 (February 2026)
+- ✅ **IndexedDB Storage for Observability:** Migrated event storage from localStorage to IndexedDB
+  - Eliminates `QuotaExceededError` — IndexedDB supports GBs vs localStorage's 5–10 MB limit
+  - Smart body truncation (50 KB cap) preserves top-level structure with `__truncated` markers
+  - Configurable retention policy (default 7 days) with automatic purge on startup
+  - Automatic one-time migration from localStorage on upgrade — zero data loss
+  - Events persisted to IndexedDB in background; settings remain in lightweight localStorage (~200 B)
+  - Added Dexie.js for type-safe, performant IndexedDB access
+
 ### v1.1.4 (February 2026)
 - ✅ **Observability Dashboard:** Comprehensive monitoring for all operations
   - Global fetch interceptor auto-captures all API calls with full request/response
@@ -544,12 +558,13 @@ npm run electron:build -- --mac --win --linux
 - ✅ Settings page with theme and cache controls
 - ✅ Auto-update support for GitHub Enterprise
 - ✅ Secure API key storage with obfuscation
+- ✅ IndexedDB-backed observability with automatic data retention
 
 ---
 
 ## 🗺️ Roadmap
 
-### Current Version (v1.1.4)
+### Current Version (v1.1.5)
 - ✅ Dashboard with resource overview
 - ✅ Agent, Tool, Toolkit, Connection management
 - ✅ Knowledge Base and Models support
@@ -564,6 +579,7 @@ npm run electron:build -- --mac --win --linux
 - ✅ **Settings Page** — Theme, cache, and Developer Edition configuration
 - ✅ **Cross-Environment Compare** — Diff any resource across environments with side-by-side views
 - ✅ **Observability Dashboard** — Monitor all operations with full request/response, per-environment event tracking, and detailed inspection
+- ✅ **IndexedDB Storage** — Production-grade observability storage with retention policies and body truncation
 
 ### Coming Soon (v1.2.0)
 - 🔜 **Agent Builder** — Visual agent creation wizard

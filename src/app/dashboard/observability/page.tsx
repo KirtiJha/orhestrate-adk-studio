@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import {
   Activity,
   Search,
@@ -337,6 +337,7 @@ export default function ObservabilityPage() {
   const captureResponseBody = useObservabilityStore((s) => s.captureResponseBody);
   const autoRefreshEventsVisible = useObservabilityStore((s) => s.autoRefreshEventsVisible);
   const maxEventsPerEnvironment = useObservabilityStore((s) => s.maxEventsPerEnvironment);
+  const isLoading = useObservabilityStore((s) => s.isLoading);
   const storeActions = useMemo(() => ({
     getFilteredEvents: useObservabilityStore.getState().getFilteredEvents,
     updateEvent: useObservabilityStore.getState().updateEvent,
@@ -349,7 +350,13 @@ export default function ObservabilityPage() {
     setCaptureResponseBody: useObservabilityStore.getState().setCaptureResponseBody,
     setAutoRefreshEventsVisible: useObservabilityStore.getState().setAutoRefreshEventsVisible,
     setMaxEventsPerEnvironment: useObservabilityStore.getState().setMaxEventsPerEnvironment,
+    loadEnvironmentEvents: useObservabilityStore.getState().loadEnvironmentEvents,
   }), []);
+
+  // Load events from IndexedDB when environment changes
+  useEffect(() => {
+    storeActions.loadEnvironmentEvents(envName);
+  }, [envName, storeActions]);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -888,7 +895,16 @@ export default function ObservabilityPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {sortedData.length === 0 ? (
+                        {isLoading ? (
+                          <TableRow>
+                            <TableCell colSpan={9} className="h-40 text-center">
+                              <div className="flex flex-col items-center justify-center text-muted-foreground">
+                                <Loader2 className="h-8 w-8 mb-3 animate-spin opacity-40" />
+                                <p className="text-sm font-medium">Loading events...</p>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ) : sortedData.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={9} className="h-40 text-center">
                               <div className="flex flex-col items-center justify-center text-muted-foreground">

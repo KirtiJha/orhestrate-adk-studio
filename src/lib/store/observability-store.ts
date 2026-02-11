@@ -1,11 +1,29 @@
 /**
  * Observability Store
- * Comprehensive operation tracking per environment with detailed request/response logging,
- * error capture, performance metrics, and audit trail functionality.
+ *
+ * Production-grade operation tracking per environment. Events are stored in
+ * IndexedDB (via Dexie.js) for practically unlimited capacity, while Zustand
+ * holds the in-memory view + lightweight settings persisted to localStorage.
+ *
+ * Architecture:
+ * - IndexedDB (observability-db.ts) → persistent event storage (GBs of capacity)
+ * - Zustand store (this file) → reactive in-memory state + UI settings
+ * - localStorage (via zustand/persist) → only settings (~200 bytes)
  */
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import {
+  dbPutEvent,
+  dbUpdateEvent,
+  dbDeleteEvent,
+  dbClearEnvironment,
+  dbClearAll,
+  dbGetEventsForEnvironment,
+  dbEnforceRetention,
+  migrateFromLocalStorage,
+  truncateBody,
+} from '@/lib/observability/observability-db';
 
 // ---- Types ----
 
@@ -121,16 +139,21 @@ export interface ObservabilityFilters {
 }
 
 interface ObservabilityState {
-  // Per-environment event storage: { envName: events[] }
+  // In-memory event cache (loaded from IndexedDB per environment)
   eventsByEnvironment: Record<string, ObservabilityEvent[]>;
   maxEventsPerEnvironment: number;
   
-  // Global settings
+  // Loading state
+  isLoading: boolean;
+  loadedEnvironments: Set<string>;
+  
+  // Global settings (persisted to localStorage — tiny payload)
   isEnabled: boolean;
   captureHeaders: boolean;
   captureRequestBody: boolean;
   captureResponseBody: boolean;
-  autoRefreshEventsVisible: boolean; // Whether to show auto-refresh events
+  autoRefreshEventsVisible: boolean;
+  retentionDays: number;
   
   // Actions
   addEvent: (event: Omit<ObservabilityEvent, 'id' | 'isRead' | 'isBookmarked' | 'logs'> & { logs?: OperationLog[] }) => string;
@@ -152,6 +175,10 @@ interface ObservabilityState {
   toggleBookmark: (id: string, environment: string) => void;
   removeEvent: (id: string, environment: string) => void;
   
+  // Async loaders
+  loadEnvironmentEvents: (environment: string) => Promise<void>;
+  initializeDb: () => Promise<void>;
+  
   // Settings
   setEnabled: (enabled: boolean) => void;
   setCaptureHeaders: (capture: boolean) => void;
@@ -159,6 +186,7 @@ interface ObservabilityState {
   setCaptureResponseBody: (capture: boolean) => void;
   setAutoRefreshEventsVisible: (visible: boolean) => void;
   setMaxEventsPerEnvironment: (max: number) => void;
+  setRetentionDays: (days: number) => void;
   
   // Queries
   getEventsForEnvironment: (environment: string) => ObservabilityEvent[];
@@ -189,12 +217,43 @@ export const useObservabilityStore = create<ObservabilityState>()(
   persist(
     (set, get) => ({
       eventsByEnvironment: {},
-      maxEventsPerEnvironment: 500,
+      maxEventsPerEnvironment: 1000,
+      isLoading: false,
+      loadedEnvironments: new Set<string>(),
       isEnabled: true,
       captureHeaders: true,
       captureRequestBody: true,
       captureResponseBody: true,
       autoRefreshEventsVisible: false,
+      retentionDays: 7,
+      
+      // ---- Async Initialization ----
+      
+      initializeDb: async () => {
+        await migrateFromLocalStorage();
+        await dbEnforceRetention(get().retentionDays);
+      },
+      
+      loadEnvironmentEvents: async (environment: string) => {
+        if (get().loadedEnvironments.has(environment)) return;
+        
+        set({ isLoading: true });
+        try {
+          const events = await dbGetEventsForEnvironment(environment, get().maxEventsPerEnvironment);
+          set((state) => ({
+            eventsByEnvironment: {
+              ...state.eventsByEnvironment,
+              [environment]: events,
+            },
+            loadedEnvironments: new Set([...state.loadedEnvironments, environment]),
+            isLoading: false,
+          }));
+        } catch {
+          set({ isLoading: false });
+        }
+      },
+      
+      // ---- Event Actions (sync in-memory + async DB persist) ----
       
       addEvent: (eventInput) => {
         if (!get().isEnabled) return '';
@@ -212,7 +271,9 @@ export const useObservabilityStore = create<ObservabilityState>()(
                 headers: get().captureHeaders
                   ? sanitizeHeaders(eventInput.request.headers)
                   : undefined,
-                body: get().captureRequestBody ? eventInput.request.body : undefined,
+                body: get().captureRequestBody
+                  ? truncateBody(eventInput.request.body)
+                  : undefined,
               }
             : undefined,
         };
@@ -227,6 +288,9 @@ export const useObservabilityStore = create<ObservabilityState>()(
             },
           };
         });
+        
+        // Persist to IndexedDB in background
+        dbPutEvent(event).catch(() => {});
         
         return id;
       },
@@ -243,6 +307,7 @@ export const useObservabilityStore = create<ObservabilityState>()(
             },
           };
         });
+        dbUpdateEvent(id, updates).catch(() => {});
       },
       
       completeEvent: (id, environment, result) => {
@@ -261,7 +326,10 @@ export const useObservabilityStore = create<ObservabilityState>()(
                   response: result.response
                     ? {
                         ...result.response,
-                        body: get().captureResponseBody ? result.response.body : undefined,
+                        body: get().captureResponseBody
+                          ? truncateBody(result.response.body)
+                          : undefined,
+                        size: result.response.size ?? estimateSize(result.response.body),
                       }
                     : e.response,
                   error: result.error || e.error,
@@ -274,6 +342,12 @@ export const useObservabilityStore = create<ObservabilityState>()(
             },
           };
         });
+        
+        // Persist the completed event to IndexedDB
+        const memEvent = (get().eventsByEnvironment[environment] || []).find((e) => e.id === id);
+        if (memEvent) {
+          dbPutEvent(memEvent).catch(() => {});
+        }
       },
       
       appendLog: (id, environment, log) => {
@@ -288,7 +362,13 @@ export const useObservabilityStore = create<ObservabilityState>()(
             },
           };
         });
+        const memEvent = (get().eventsByEnvironment[environment] || []).find((e) => e.id === id);
+        if (memEvent) {
+          dbPutEvent(memEvent).catch(() => {});
+        }
       },
+      
+      // ---- Bulk Actions ----
       
       clearEnvironmentEvents: (environment) => {
         set((state) => ({
@@ -297,10 +377,12 @@ export const useObservabilityStore = create<ObservabilityState>()(
             [environment]: [],
           },
         }));
+        dbClearEnvironment(environment).catch(() => {});
       },
       
       clearAllEvents: () => {
-        set({ eventsByEnvironment: {} });
+        set({ eventsByEnvironment: {}, loadedEnvironments: new Set() });
+        dbClearAll().catch(() => {});
       },
       
       markAllAsRead: (environment) => {
@@ -313,20 +395,26 @@ export const useObservabilityStore = create<ObservabilityState>()(
             },
           };
         });
+        const events = get().eventsByEnvironment[environment] || [];
+        Promise.all(events.map((e) => dbUpdateEvent(e.id, { isRead: true }))).catch(() => {});
       },
       
       toggleBookmark: (id, environment) => {
+        let newVal = false;
         set((state) => {
           const envEvents = state.eventsByEnvironment[environment] || [];
           return {
             eventsByEnvironment: {
               ...state.eventsByEnvironment,
-              [environment]: envEvents.map((e) =>
-                e.id === id ? { ...e, isBookmarked: !e.isBookmarked } : e
-              ),
+              [environment]: envEvents.map((e) => {
+                if (e.id !== id) return e;
+                newVal = !e.isBookmarked;
+                return { ...e, isBookmarked: newVal };
+              }),
             },
           };
         });
+        dbUpdateEvent(id, { isBookmarked: newVal }).catch(() => {});
       },
       
       removeEvent: (id, environment) => {
@@ -339,17 +427,21 @@ export const useObservabilityStore = create<ObservabilityState>()(
             },
           };
         });
+        dbDeleteEvent(id).catch(() => {});
       },
       
-      // Settings
+      // ---- Settings ----
+      
       setEnabled: (enabled) => set({ isEnabled: enabled }),
       setCaptureHeaders: (capture) => set({ captureHeaders: capture }),
       setCaptureRequestBody: (capture) => set({ captureRequestBody: capture }),
       setCaptureResponseBody: (capture) => set({ captureResponseBody: capture }),
       setAutoRefreshEventsVisible: (visible) => set({ autoRefreshEventsVisible: visible }),
       setMaxEventsPerEnvironment: (max) => set({ maxEventsPerEnvironment: max }),
+      setRetentionDays: (days) => set({ retentionDays: days }),
       
-      // Queries
+      // ---- Queries (pure in-memory) ----
+      
       getEventsForEnvironment: (environment) => {
         const events = get().eventsByEnvironment[environment] || [];
         if (!get().autoRefreshEventsVisible) {
@@ -458,19 +550,32 @@ export const useObservabilityStore = create<ObservabilityState>()(
       },
     }),
     {
-      name: 'orchestrate-observability',
+      // Only persist lightweight settings to localStorage — events live in IndexedDB
+      name: 'orchestrate-observability-settings',
       partialize: (state) => ({
-        eventsByEnvironment: state.eventsByEnvironment,
         isEnabled: state.isEnabled,
         captureHeaders: state.captureHeaders,
         captureRequestBody: state.captureRequestBody,
         captureResponseBody: state.captureResponseBody,
         autoRefreshEventsVisible: state.autoRefreshEventsVisible,
         maxEventsPerEnvironment: state.maxEventsPerEnvironment,
+        retentionDays: state.retentionDays,
       }),
     }
   )
 );
+
+// ---- Helper ----
+
+function estimateSize(body: unknown): number {
+  if (body == null) return 0;
+  if (typeof body === 'string') return body.length;
+  try {
+    return JSON.stringify(body).length;
+  } catch {
+    return 0;
+  }
+}
 
 // ---- Standalone helpers for use outside React components ----
 

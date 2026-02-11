@@ -195,7 +195,7 @@ const coreFeatures = [
     icon: Monitor,
     title: "Observability Dashboard",
     description: "Monitor all operations with full request/response details per environment.",
-    details: ["Auto-capture via global interceptor", "Per-environment event tracking", "Stats & category breakdown", "Filterable, sortable table", "Detail view with req/res/logs/errors", "Bookmarks & JSON export"],
+    details: ["Auto-capture via global interceptor", "IndexedDB storage (GBs capacity) via Dexie.js", "Smart body truncation (50 KB cap)", "7-day retention with auto-purge", "Per-environment event tracking", "Stats & category breakdown", "Filterable, sortable table", "Detail view with req/res/logs/errors", "Bookmarks & JSON export"],
     color: "from-rose-500 to-red-500",
     iconBg: "bg-rose-500/10",
     iconColor: "text-rose-500",
@@ -220,6 +220,7 @@ const techStack = [
   { name: "Tailwind CSS", description: "Styling", icon: "🎨", color: "from-cyan-400 to-cyan-600" },
   { name: "Radix UI", description: "Components", icon: "🧩", color: "from-purple-400 to-purple-600" },
   { name: "Zustand", description: "State", icon: "🐻", color: "from-amber-400 to-amber-600" },
+  { name: "Dexie.js", description: "IndexedDB", icon: "🗄️", color: "from-teal-400 to-teal-600" },
   { name: "Framer Motion", description: "Animations", icon: "✨", color: "from-pink-400 to-pink-600" },
   { name: "Lucide Icons", description: "Icons", icon: "🎯", color: "from-green-400 to-green-600" },
 ];
@@ -263,7 +264,7 @@ const faqItems = [
   },
   {
     question: "How does the Observability Dashboard work?",
-    answer: "Navigate to Monitoring → Observability in the sidebar. It automatically captures every API call, CLI command, and config change with full request/response details. Data is tracked per environment with stats cards, category breakdowns, and a filterable table. Click any event to inspect headers, bodies, logs, and errors. You can bookmark events, export to JSON, and configure capture settings.",
+    answer: "Navigate to Monitoring → Observability in the sidebar. It automatically captures every API call, CLI command, and config change with full request/response details. Events are stored in IndexedDB (via Dexie.js) for practically unlimited capacity — large response bodies are automatically truncated to 50 KB with smart summaries. A configurable retention policy (default 7 days) keeps storage lean. Data is tracked per environment with stats cards, category breakdowns, and a filterable table. Click any event to inspect headers, bodies, logs, and errors. You can bookmark events, export to JSON, and configure capture settings.",
     icon: Monitor,
   },
   {

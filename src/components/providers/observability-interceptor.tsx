@@ -73,6 +73,11 @@ function capitalize(str: string): string {
 export function ObservabilityInterceptor() {
   const interceptorInstalled = useRef(false);
 
+  // Initialize IndexedDB on mount (migrate from localStorage, enforce retention)
+  useEffect(() => {
+    useObservabilityStore.getState().initializeDb();
+  }, []);
+
   useEffect(() => {
     if (interceptorInstalled.current) return;
     if (typeof window === 'undefined') return;
