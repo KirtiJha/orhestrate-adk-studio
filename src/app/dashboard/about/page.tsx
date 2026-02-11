@@ -62,9 +62,10 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { cn } from "@/lib/utils";
 
 // Version info
-const APP_VERSION = "1.1.4";
+const APP_VERSION = "1.1.5";
 const LAST_UPDATED = "February 2026";
 const APP_TYPE = "Desktop App";
 
@@ -195,10 +196,34 @@ const coreFeatures = [
     icon: Monitor,
     title: "Observability Dashboard",
     description: "Monitor all operations with full request/response details per environment.",
-    details: ["Auto-capture via global interceptor", "IndexedDB storage (GBs capacity) via Dexie.js", "Smart body truncation (50 KB cap)", "7-day retention with auto-purge", "Per-environment event tracking", "Stats & category breakdown", "Filterable, sortable table", "Detail view with req/res/logs/errors", "Bookmarks & JSON export"],
+    details: ["Auto-capture via global interceptor", "IndexedDB storage with smart truncation", "Per-environment stats & filterable table", "Detail view with req/res/logs/errors"],
     color: "from-rose-500 to-red-500",
     iconBg: "bg-rose-500/10",
     iconColor: "text-rose-500",
+  },
+];
+
+const featureCategories = [
+  {
+    id: "resources",
+    label: "Resources",
+    icon: Database,
+    gradient: "from-blue-500 to-cyan-500",
+    features: coreFeatures.slice(0, 5),
+  },
+  {
+    id: "environments",
+    label: "Environments",
+    icon: Globe,
+    gradient: "from-cyan-500 to-emerald-500",
+    features: coreFeatures.slice(5, 8),
+  },
+  {
+    id: "development",
+    label: "Dev & Monitoring",
+    icon: Code2,
+    gradient: "from-indigo-500 to-rose-500",
+    features: coreFeatures.slice(8),
   },
 ];
 
@@ -239,7 +264,7 @@ const cliCommands = [
 const faqItems = [
   {
     question: "How do I connect to my Orchestrate instance?",
-    answer: "Go to the Environments page, click 'Add Environment', enter your instance URL and API key. For IBM Cloud (SaaS) deployments, you'll need an API key from your IBM Cloud account. For CPD deployments, use your CPD credentials.",
+    answer: "After installing, go to Settings and enter your Orchestrate ADK server URL and API key, then click Connect — this creates your local environment. To add more environments (staging, production, etc.), go to the Environments page, click 'Add Environment', and enter the instance URL and credentials. For IBM Cloud (SaaS) deployments, you'll need an API key from your IBM Cloud account. For CPD deployments, use your CPD credentials.",
     icon: Globe,
   },
   {
@@ -298,25 +323,16 @@ const benefits = [
 ];
 
 export default function AboutPage() {
-  const [activeFeature, setActiveFeature] = useState(0);
+  const [activeCategory, setActiveCategory] = useState("resources");
+  const [expandedFeature, setExpandedFeature] = useState<string | null>(null);
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
-    
     const handleMouseMove = (e: MouseEvent) => {
       setMousePosition({ x: e.clientX, y: e.clientY });
     };
-    
     window.addEventListener("mousemove", handleMouseMove);
     return () => window.removeEventListener("mousemove", handleMouseMove);
-  }, []);
-
-  // Auto-rotate features
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveFeature((prev) => (prev + 1) % coreFeatures.length);
-    }, 5000);
-    return () => clearInterval(interval);
   }, []);
 
   return (
@@ -605,108 +621,118 @@ export default function AboutPage() {
               <h2 className="text-3xl font-bold">Core Features</h2>
             </motion.div>
 
-            {/* Feature showcase */}
-            <motion.div variants={itemVariants} className="grid md:grid-cols-3 gap-6">
-              {/* Feature selector */}
-              <div className="space-y-3">
-                {coreFeatures.map((feature, index) => (
-                  <motion.button
-                    key={feature.title}
-                    onClick={() => setActiveFeature(index)}
-                    className={`w-full text-left p-4 rounded-xl border transition-all duration-300 ${
-                      activeFeature === index 
-                        ? "bg-gradient-to-r border-primary/50 shadow-lg " + feature.iconBg
-                        : "hover:bg-accent/50 border-transparent"
-                    }`}
-                    whileHover={{ x: 5 }}
-                    whileTap={{ scale: 0.98 }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`p-2 rounded-lg ${feature.iconBg}`}>
-                        <feature.icon className={`h-5 w-5 ${feature.iconColor}`} />
-                      </div>
-                      <div className="flex-1">
-                        <p className="font-medium">{feature.title}</p>
-                        <p className="text-xs text-muted-foreground line-clamp-1">
-                          {feature.description}
-                        </p>
-                      </div>
-                      <ChevronRight className={`h-4 w-4 transition-transform ${
-                        activeFeature === index ? "rotate-90" : ""
-                      }`} />
-                    </div>
-                  </motion.button>
-                ))}
-              </div>
-
-              {/* Active feature detail */}
-              <div className="md:col-span-2">
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={activeFeature}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -20 }}
-                    transition={{ duration: 0.3 }}
-                    className="h-full"
-                  >
-                    <Card className={`h-full overflow-hidden border-0 shadow-xl bg-gradient-to-br ${coreFeatures[activeFeature].iconBg}`}>
-                      <CardHeader className="pb-4">
-                        <div className="flex items-center gap-4">
-                          <motion.div 
-                            className={`p-4 rounded-2xl bg-gradient-to-br ${coreFeatures[activeFeature].color} text-white`}
-                            layoutId="feature-icon"
-                          >
-                            {(() => {
-                              const Icon = coreFeatures[activeFeature].icon;
-                              return <Icon className="h-8 w-8" />;
-                            })()}
-                          </motion.div>
-                          <div>
-                            <CardTitle className="text-2xl">
-                              {coreFeatures[activeFeature].title}
-                            </CardTitle>
-                            <CardDescription className="text-base mt-1">
-                              {coreFeatures[activeFeature].description}
-                            </CardDescription>
-                          </div>
-                        </div>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="grid sm:grid-cols-2 gap-3 mt-4">
-                          {coreFeatures[activeFeature].details.map((detail, i) => (
-                            <motion.div
-                              key={detail}
-                              initial={{ opacity: 0, x: -20 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              transition={{ delay: i * 0.1 }}
-                              className="flex items-center gap-2 p-3 rounded-lg bg-background/50 backdrop-blur"
-                            >
-                              <CheckCircle2 className={`h-4 w-4 ${coreFeatures[activeFeature].iconColor}`} />
-                              <span className="text-sm font-medium">{detail}</span>
-                            </motion.div>
-                          ))}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
+            {/* Category selector pills */}
+            <motion.div variants={itemVariants} className="flex flex-wrap gap-2 justify-center">
+              {featureCategories.map((cat) => (
+                <motion.button
+                  key={cat.id}
+                  onClick={() => { setActiveCategory(cat.id); setExpandedFeature(null); }}
+                  className={cn(
+                    "flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium transition-all border",
+                    activeCategory === cat.id
+                      ? `bg-gradient-to-r ${cat.gradient} text-white border-transparent shadow-lg`
+                      : "bg-card hover:bg-accent/50 border-border"
+                  )}
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                >
+                  <cat.icon className="h-4 w-4" />
+                  {cat.label}
+                  <Badge variant="secondary" className={cn(
+                    "ml-1 h-5 px-1.5 text-xs",
+                    activeCategory === cat.id && "bg-white/20 text-white border-transparent"
+                  )}>
+                    {cat.features.length}
+                  </Badge>
+                </motion.button>
+              ))}
             </motion.div>
 
-            {/* Progress dots */}
-            <div className="flex justify-center gap-2 pt-4">
-              {coreFeatures.map((_, index) => (
-                <motion.button
-                  key={index}
-                  onClick={() => setActiveFeature(index)}
-                  className={`h-2 rounded-full transition-all ${
-                    activeFeature === index ? "w-8 bg-primary" : "w-2 bg-muted-foreground/30"
-                  }`}
-                  whileHover={{ scale: 1.2 }}
-                />
+            {/* Feature cards grid */}
+            <AnimatePresence mode="wait">
+              {featureCategories.filter((c) => c.id === activeCategory).map((cat) => (
+                <motion.div
+                  key={cat.id}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.25 }}
+                  className={`grid gap-4 ${cat.features.length <= 3 ? "md:grid-cols-3" : "md:grid-cols-2 lg:grid-cols-3"}`}
+                >
+                  {cat.features.map((feature, index) => (
+                    <motion.div
+                      key={feature.title}
+                      initial={{ opacity: 0, y: 15 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: index * 0.07 }}
+                      onClick={() => setExpandedFeature(expandedFeature === feature.title ? null : feature.title)}
+                      className="cursor-pointer group"
+                    >
+                      <Card className={cn(
+                        "h-full border shadow-md hover:shadow-xl transition-all duration-300 overflow-hidden",
+                        expandedFeature === feature.title
+                          ? "ring-2 ring-primary/40 shadow-xl"
+                          : "hover:border-primary/20"
+                      )}>
+                        <div className={cn(
+                          "h-1 bg-gradient-to-r transition-all duration-300",
+                          feature.color,
+                          expandedFeature === feature.title && "h-1.5"
+                        )} />
+                        <CardContent className="p-5">
+                          <div className="flex items-start gap-3.5">
+                            <motion.div
+                              className={`p-2.5 rounded-xl ${feature.iconBg} group-hover:scale-110 transition-transform duration-300`}
+                              whileHover={{ rotate: 10 }}
+                            >
+                              <feature.icon className={`h-5 w-5 ${feature.iconColor}`} />
+                            </motion.div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between">
+                                <h4 className="font-semibold">{feature.title}</h4>
+                                <ChevronRight className={cn(
+                                  "h-4 w-4 text-muted-foreground transition-transform duration-200",
+                                  expandedFeature === feature.title ? "rotate-90" : "group-hover:translate-x-0.5"
+                                )} />
+                              </div>
+                              <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{feature.description}</p>
+                            </div>
+                          </div>
+
+                          <AnimatePresence>
+                            {expandedFeature === feature.title && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.2 }}
+                                className="overflow-hidden"
+                              >
+                                <Separator className="my-3" />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {feature.details.map((detail, i) => (
+                                    <motion.div
+                                      key={detail}
+                                      initial={{ opacity: 0, x: -8 }}
+                                      animate={{ opacity: 1, x: 0 }}
+                                      transition={{ delay: i * 0.04 }}
+                                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md ${feature.iconBg} text-sm`}
+                                    >
+                                      <CheckCircle2 className={`h-3.5 w-3.5 ${feature.iconColor} flex-shrink-0`} />
+                                      <span className="font-medium">{detail}</span>
+                                    </motion.div>
+                                  ))}
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </CardContent>
+                      </Card>
+                    </motion.div>
+                  ))}
+                </motion.div>
               ))}
-            </div>
+            </AnimatePresence>
           </motion.section>
 
           {/* Additional Features */}
@@ -808,11 +834,11 @@ export default function AboutPage() {
                     <CardContent className="p-8">
                       <div className="space-y-6">
                         {[
-                          { step: 1, title: "Download", content: ["Get the installer for your platform", "macOS, Windows, or Linux"], color: "from-blue-500 to-cyan-500" },
-                          { step: 2, title: "Install", content: ["Run the installer (.dmg, .exe, or .AppImage)", "Follow platform-specific instructions"], color: "from-violet-500 to-purple-500" },
-                          { step: 3, title: "Launch App", content: ["Open Orchestrate ADK Studio", "App opens in its own window"], color: "from-emerald-500 to-green-500" },
-                          { step: 4, title: "Add Environment", content: ["Go to Environments page", "Click 'Add Environment'"], color: "from-amber-500 to-orange-500" },
-                          { step: 5, title: "Connect", content: ["Enter API URL and credentials", "Start managing your agents!"], color: "from-rose-500 to-pink-500" },
+                          { step: 1, title: "Download & Install", content: ["Get the installer for your platform (macOS, Windows, or Linux)", "Run the installer (.dmg, .exe, or .AppImage)"], color: "from-blue-500 to-cyan-500" },
+                          { step: 2, title: "Launch & Open Settings", content: ["Open Orchestrate ADK Studio", "Navigate to the Settings page from the sidebar"], color: "from-violet-500 to-purple-500" },
+                          { step: 3, title: "Add Server Credentials", content: ["Enter your Orchestrate ADK server URL and API key", "Click Connect to create your local environment"], color: "from-emerald-500 to-green-500" },
+                          { step: 4, title: "Explore", content: ["Your local environment is now connected", "Browse agents, tools, toolkits, and connections"], color: "from-amber-500 to-orange-500" },
+                          { step: 5, title: "Add More Environments", content: ["Go to Environments page to add staging, production, etc.", "Switch between environments using the header selector"], color: "from-rose-500 to-pink-500" },
                         ].map((item, index) => (
                           <motion.div
                             key={item.step}

@@ -245,33 +245,34 @@ Download the latest release (v1.1.4) for your platform:
 
 ### First-Time Setup
 
-#### Option A: Cloud/Enterprise Environment
+1. Launch the app and navigate to **Settings** from the sidebar
+2. Enter your **Orchestrate ADK server URL** and **API key**
+3. Click **Connect** — this creates your local environment automatically
+4. Return to the **Dashboard** to browse agents, tools, toolkits, and connections
 
-1. Launch the app and navigate to **Environments** from the sidebar
+#### Adding More Environments
+
+Once your local environment is connected, you can add additional environments (staging, production, etc.):
+
+1. Navigate to **Environments** from the sidebar
 2. Click **Add Environment** and enter:
-   - **Name**: A friendly name (e.g., "Production", "Dev Cloud")
+   - **Name**: A friendly name (e.g., "Production", "Staging")
    - **URL**: Your Orchestrate API endpoint
    - **Type**: Select deployment type (ibm_iam, mcsp, or cpd)
    - **API Key**: Your authentication key
 3. Click **Connect** to activate the environment
-4. Return to the **Dashboard** to see your resources
+4. Switch between environments using the **environment selector** in the header
 
-#### Option B: Local Developer Edition
+#### Local Developer Edition
 
-1. Launch the app and navigate to **Settings** from the sidebar
-2. Scroll to the **Developer Edition** section
-3. Configure your local server:
+1. In **Settings**, scroll to the **Developer Edition** section
+2. Configure your local server:
    - **Source**: Select `myibm` or `license_key`
    - **Instance URL**: Your watsonx Orchestrate instance URL
    - **API Key**: Your watsonx API key (base64 encoded)
    - **Entitlement Key**: Your IBM Cloud Pak entitlement key (for `license_key` source)
-4. Click **Start Server** to launch the local Orchestrate server
-5. The server will be available at `http://localhost:4321`
-6. Navigate to **Environments** and add the local environment:
-   - **Name**: "Local Dev"
-   - **URL**: `http://localhost:4321`
-   - **Type**: `local`
-7. Click **Connect** and start building!
+3. Click **Start Server** to launch the local Orchestrate server
+4. The server will be available at `http://localhost:4321`
 
 ---
 
