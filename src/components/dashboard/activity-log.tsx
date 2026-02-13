@@ -27,6 +27,7 @@ import {
   Filter,
   X,
   ArrowLeftRight,
+  Workflow,
 } from 'lucide-react';
 import { useActivityStore, Activity, ActivityType, ComponentType, ActivityStatus } from '@/lib/store/activity-store';
 import { Button } from '@/components/ui/button';
@@ -68,6 +69,7 @@ const activityTypeIcons: Record<ActivityType, React.ElementType> = {
 const componentTypeIcons: Record<ComponentType, React.ElementType> = {
   agent: Bot,
   tool: Wrench,
+  flow: Workflow,
   toolkit: Blocks,
   connection: Link,
   'knowledge-base': Brain,

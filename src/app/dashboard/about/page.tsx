@@ -39,6 +39,7 @@ import {
   HelpCircle,
   ArrowLeftRight,
   GitCompareArrows,
+  Workflow,
 } from "lucide-react";
 import {
   Card,
@@ -65,7 +66,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
 // Version info
-const APP_VERSION = "1.1.5";
+const APP_VERSION = "1.1.6";
 const LAST_UPDATED = "February 2026";
 const APP_TYPE = "Desktop App";
 
@@ -128,6 +129,15 @@ const coreFeatures = [
     color: "from-purple-500 to-violet-500",
     iconBg: "bg-purple-500/10",
     iconColor: "text-purple-500",
+  },
+  {
+    icon: Workflow,
+    title: "Agentic Flows",
+    description: "Visualize and manage agentic workflows with interactive DAG diagrams.",
+    details: ["Flow DAG visualization with zoom/pan", "Theme-aware light/dark rendering", "Full-screen modal with two-panel layout", "Cross-env flow compare & CLI export"],
+    color: "from-indigo-500 to-blue-500",
+    iconBg: "bg-indigo-500/10",
+    iconColor: "text-indigo-500",
   },
   {
     icon: Link2,
@@ -209,21 +219,21 @@ const featureCategories = [
     label: "Resources",
     icon: Database,
     gradient: "from-blue-500 to-cyan-500",
-    features: coreFeatures.slice(0, 5),
+    features: coreFeatures.slice(0, 6),
   },
   {
     id: "environments",
     label: "Environments",
     icon: Globe,
     gradient: "from-cyan-500 to-emerald-500",
-    features: coreFeatures.slice(5, 8),
+    features: coreFeatures.slice(6, 9),
   },
   {
     id: "development",
     label: "Dev & Monitoring",
     icon: Code2,
     gradient: "from-indigo-500 to-rose-500",
-    features: coreFeatures.slice(8),
+    features: coreFeatures.slice(9),
   },
 ];
 

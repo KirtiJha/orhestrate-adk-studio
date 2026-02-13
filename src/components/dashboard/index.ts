@@ -22,6 +22,7 @@ export {
   environmentCommands,
   knowledgeBaseCommands,
   modelCommands,
+  flowCommands,
   CLI_DOCS_URLS,
 } from './cli-commands-card';
 export type { CLICommand } from './cli-commands-card';

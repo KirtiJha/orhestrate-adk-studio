@@ -104,11 +104,54 @@ export interface ToolBindingMCP {
   server_url?: string;
 }
 
+// Flow model types for agentic workflow visualization
+export type FlowNodeKind = 
+  | 'start' | 'end' | 'tool' | 'agent' | 'branch' | 'foreach' 
+  | 'loop' | 'prompt' | 'script' | 'docproc' | 'decisions' 
+  | 'user' | 'userflow' | 'user_flow' | 'timer';
+
+export interface FlowNodeSpec {
+  kind: FlowNodeKind;
+  name?: string;
+  display_name?: string;
+  description?: string;
+  tool?: string;          // Tool name for tool-type nodes
+  agent?: string;         // Agent name for agent-type nodes
+  input_schema?: ToolSchema;
+  output_schema?: ToolSchema;
+  condition?: string;     // For branch nodes
+  [key: string]: unknown; // Allow additional spec fields
+}
+
+export interface FlowNode {
+  spec: FlowNodeSpec;
+  [key: string]: unknown;
+}
+
+export interface FlowEdge {
+  start: string;
+  end: string;
+  id?: string;
+  condition?: string;
+}
+
+export interface FlowModel {
+  nodes: Record<string, FlowNode>;
+  edges: FlowEdge[];
+  schemas?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+}
+
+export interface FlowToolBinding {
+  flow_id?: string;
+  model?: FlowModel;
+}
+
 export interface ToolBinding {
   openapi?: ToolBindingOpenAPI;
   python?: ToolBindingPython;
   mcp?: ToolBindingMCP;
-  flow?: Record<string, unknown>;
+  flow?: FlowToolBinding;
 }
 
 // Tool types from Orchestrate API
@@ -143,6 +186,7 @@ export interface Tool {
   bundled_agent_id?: string | null;
   tags?: string[] | null;
   created_by?: string;
+  created_by_username?: string;
   createdBy?: string;
   created_on?: string;
   createdOn?: string;

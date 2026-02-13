@@ -455,6 +455,24 @@ export class OrchestrateClient {
   }
 
   // ===========================================================================
+  // Public Authenticated Request
+  // ===========================================================================
+
+  /**
+   * Make an authenticated API request to an arbitrary path.
+   * Uses the same auth flow (IAM / MCSP / local) as all other client methods.
+   * Useful for endpoints not yet wrapped in dedicated methods (e.g., flow instances).
+   */
+  async authenticatedRequest<T = unknown>(
+    method: string,
+    path: string,
+    body?: unknown,
+    version: string = API_VERSION,
+  ): Promise<T> {
+    return this.request<T>(method, path, body, version);
+  }
+
+  // ===========================================================================
   // Connection Test
   // ===========================================================================
 

@@ -4,7 +4,7 @@
 
 ### A Cross-Platform Desktop App for Managing Your IBM watsonx Orchestrate AI Agents, Tools, and Workflows
 
-[![Version](https://img.shields.io/badge/version-1.1.5-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.1.6-blue?style=for-the-badge)](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-40-47848f?style=for-the-badge&logo=electron)](https://www.electronjs.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
@@ -93,7 +93,18 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
   - View input/output schemas and connection requirements
   - Filter by toolkit, type, or search
 
-- **🔗 Connections**
+- **� Agentic Flows**
+  - View agentic workflows deployed in your environment
+  - Interactive DAG visualization with nodes and edges
+  - Zoom in/out with auto-fit and drag-to-pan
+  - Theme-aware rendering (light/dark mode)
+  - Full-screen modal with two-panel layout
+  - Inspect steps: tools, agents, branches, loops, and more
+  - Export flow definitions as JSON
+  - Cross-environment flow comparison
+  - CLI command reference for flow import/export
+
+- **�🔗 Connections**
   - Manage API connections and credentials
   - View connection status and configurations
   - Support for OAuth, API Key, Bearer, and Basic auth types
@@ -115,7 +126,7 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
   - Secure API key storage
 
 - **🔁 Environment Transfer**
-  - Move agents, tools, toolkits, and connections between environments
+  - Move agents, tools, flows, toolkits, and connections between environments
   - Step-by-step wizard with validation and conflict detection
   - Detailed transfer logs and history tracking
 
@@ -186,16 +197,16 @@ The **IBM watsonx Orchestrate Agent Development Kit (ADK)** is incredibly powerf
 
 ### Pre-built Binaries
 
-Download the latest release (v1.1.4) for your platform:
+Download the latest release (v1.1.6) for your platform:
 
 | Platform | Download |
 |----------|----------|
-| **macOS** (Apple Silicon) | [Orchestrate ADK Studio-1.1.4-arm64.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
-| **macOS** (Intel) | [Orchestrate ADK Studio-1.1.4.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **macOS** (Apple Silicon) | [Orchestrate ADK Studio-1.1.6-arm64.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
+| **macOS** (Intel) | [Orchestrate ADK Studio-1.1.6.dmg](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases/latest) |
 | **Windows** | Coming Soon |
 | **Linux** | Coming Soon |
 
-**Latest Release:** v1.1.4 - Fixed transfer import bug where CIO agents with kind=native failed CLI validation
+**Latest Release:** v1.1.6 - Agentic Flows with interactive DAG visualization, zoom controls, and theme-aware rendering
 
 [View All Releases](https://github.ibm.com/kirtijha/orchestrate-adk-studio/releases)
 
@@ -508,6 +519,20 @@ npm run electron:build -- --mac --win --linux
 
 ## 🆕 Recent Improvements
 
+### v1.1.6 (February 2026)
+- ✅ **Agentic Flows Visualization:** Full-featured flow diagram rendering
+  - Interactive DAG visualization with topological sort layout
+  - Zoom in/out controls (30%–200%) with auto-fit on load
+  - Drag-to-pan and directional pan buttons (↑←→↓)
+  - Theme-aware rendering — proper colors for both light and dark modes
+  - Full-screen dialog modal (95vw × 90vh) with two-panel layout
+  - Node types: Start, End, Tool, Agent, Branch, ForEach, Loop, Prompt, Script, User Flow
+  - Edge condition labels, hover glow effects, and bezier curve connections
+  - Flow stats summary bar with node composition breakdown
+  - Cross-environment flow comparison
+  - CLI-based flow model export with auto environment sync
+  - Flow instances listing with status tracking
+
 ### v1.1.5 (February 2026)
 - ✅ **IndexedDB Storage for Observability:** Migrated event storage from localStorage to IndexedDB
   - Eliminates `QuotaExceededError` — IndexedDB supports GBs vs localStorage's 5–10 MB limit
@@ -565,7 +590,7 @@ npm run electron:build -- --mac --win --linux
 
 ## 🗺️ Roadmap
 
-### Current Version (v1.1.5)
+### Current Version (v1.1.6)
 - ✅ Dashboard with resource overview
 - ✅ Agent, Tool, Toolkit, Connection management
 - ✅ Knowledge Base and Models support
@@ -581,6 +606,7 @@ npm run electron:build -- --mac --win --linux
 - ✅ **Cross-Environment Compare** — Diff any resource across environments with side-by-side views
 - ✅ **Observability Dashboard** — Monitor all operations with full request/response, per-environment event tracking, and detailed inspection
 - ✅ **IndexedDB Storage** — Production-grade observability storage with retention policies and body truncation
+- ✅ **Agentic Flows** — Interactive DAG visualization with zoom, pan, theme-aware rendering, and full-screen modal
 
 ### Coming Soon (v1.2.0)
 - 🔜 **Agent Builder** — Visual agent creation wizard

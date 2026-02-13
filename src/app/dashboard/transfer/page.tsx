@@ -29,6 +29,7 @@ import {
   Plus,
   Trash2,
   Calendar,
+  Workflow,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -90,6 +91,13 @@ const componentTypes = {
     color: "text-purple-500",
     bgColor: "bg-purple-500/10",
     borderColor: "border-purple-500/20",
+  },
+  flow: {
+    icon: Workflow,
+    label: "Flows",
+    color: "text-indigo-500",
+    bgColor: "bg-indigo-500/10",
+    borderColor: "border-indigo-500/20",
   },
   tool: {
     icon: Wrench,
@@ -379,7 +387,7 @@ function TransferWizardDialog({
   const [selectedComponents, setSelectedComponents] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedTypes, setExpandedTypes] = useState<Set<ComponentType>>(
-    new Set(["agent", "tool", "toolkit", "connection"])
+    new Set(["agent", "flow", "tool", "toolkit", "connection"])
   );
   
   // Validation state
@@ -436,12 +444,14 @@ function TransferWizardDialog({
       });
     });
 
-    (tools || []).forEach((tool: { id: string; name: string; displayName?: string; description?: string; kind?: string }) => {
+    (tools || []).forEach((tool: { id: string; name: string; displayName?: string; description?: string; kind?: string; type?: string }) => {
+      // Categorize flow-type tools separately (check binding.flow too - API may not set kind/type)
+      const isFlow = tool.kind === 'flow' || tool.type === 'flow' || !!(tool as Record<string, unknown> & { binding?: { flow?: unknown } }).binding?.flow;
       components.push({
         id: tool.id,
         name: tool.name,
         displayName: tool.displayName,
-        type: "tool",
+        type: isFlow ? "flow" : "tool",
         description: tool.description,
         kind: tool.kind,
       });
@@ -486,6 +496,7 @@ function TransferWizardDialog({
   const groupedComponents = useMemo(() => {
     const groups: Record<ComponentType, TransferableComponent[]> = {
       agent: [],
+      flow: [],
       tool: [],
       toolkit: [],
       connection: [],
@@ -586,8 +597,9 @@ function TransferWizardDialog({
   const TYPE_PRIORITY: Record<ComponentType, number> = useMemo(() => ({
     connection: 1,
     tool: 2,
-    toolkit: 3,
-    agent: 4,
+    flow: 3,
+    toolkit: 4,
+    agent: 5,
   }), []);
 
   // Validate transfer
@@ -994,11 +1006,11 @@ function TransferWizardDialog({
           method: "POST",
           headers: transferHeaders,
           body: JSON.stringify({
-            componentType: component.type,
+            componentType: component.type === 'flow' ? 'flow' : component.type,
             componentName: component.name,
             componentId: component.id,
             agentKind: component.type === 'agent' ? (component.kind || 'native') : undefined,
-            toolKind: component.type === 'tool' ? (component.kind || 'python') : undefined,
+            toolKind: (component.type === 'tool' || component.type === 'flow') ? (component.kind || 'python') : undefined,
             conflictAction: conflictActions[component.name] || undefined,
           }),
         });
@@ -1122,7 +1134,7 @@ function TransferWizardDialog({
       
       addActivity({
         type: "transfer",
-        componentType: result.componentType as "agent" | "tool" | "toolkit" | "connection",
+        componentType: result.componentType as "agent" | "tool" | "flow" | "toolkit" | "connection",
         componentName: result.componentName,
         status: result.success ? "success" : "error",
         message: result.success 

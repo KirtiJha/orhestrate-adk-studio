@@ -42,7 +42,7 @@ const log = {
 };
 
 interface TransferCliRequest {
-  componentType: 'agent' | 'tool' | 'toolkit' | 'connection';
+  componentType: 'agent' | 'tool' | 'flow' | 'toolkit' | 'connection';
   componentName: string;
   componentId: string;
   /** For agents: 'native' | 'external' */
@@ -171,6 +171,7 @@ async function deleteComponentCli(type: string, name: string, kind?: string): Pr
       case 'agent':
         command = `orchestrate agents remove --name "${name}" --kind ${kind || 'native'}`;
         break;
+      case 'flow':
       case 'tool':
         command = `orchestrate tools remove -n "${name}"`;
         break;
@@ -824,6 +825,7 @@ export async function POST(request: NextRequest) {
       case 'agent':
         exportedPath = await exportAgentCli(componentName, agentKind || 'native', tempDir);
         break;
+      case 'flow':
       case 'tool':
         exportedPath = await exportToolCli(componentName, tempDir);
         break;
@@ -889,6 +891,7 @@ export async function POST(request: NextRequest) {
       case 'agent':
         importResult = await importAgentCli(exportedPath);
         break;
+      case 'flow':
       case 'tool':
         importResult = await importToolCli(exportedPath, componentName);
         break;

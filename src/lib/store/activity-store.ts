@@ -22,6 +22,7 @@ export type ActivityType =
 export type ComponentType = 
   | 'agent' 
   | 'tool' 
+  | 'flow'
   | 'toolkit' 
   | 'connection' 
   | 'knowledge-base' 

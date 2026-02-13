@@ -22,6 +22,7 @@ import {
   MessageSquare,
   ArrowLeftRight,
   Activity,
+  Workflow,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -49,6 +50,7 @@ const navigation = [
       { name: 'Agents', href: '/dashboard/agents', icon: Bot },
       { name: 'Tools', href: '/dashboard/tools', icon: Wrench },
       { name: 'Toolkits', href: '/dashboard/toolkits', icon: Package },
+      { name: 'Flows', href: '/dashboard/flows', icon: Workflow },
       { name: 'Connections', href: '/dashboard/connections', icon: Link2 },
       { name: 'Knowledge Bases', href: '/dashboard/knowledge-bases', icon: BookOpen },
       { name: 'Models', href: '/dashboard/models', icon: Brain },

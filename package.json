@@ -1,6 +1,6 @@
 {
   "name": "orchestrate-adk-studio",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "Desktop app for IBM watsonx Orchestrate - build, import, and test agents with integrated Developer Edition server management",
   "author": "IBM",
   "license": "MIT",

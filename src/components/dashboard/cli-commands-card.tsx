@@ -721,4 +721,53 @@ export const CLI_DOCS_URLS = {
   environments: "https://developer.watson-orchestrate.ibm.com/environment/initiate_environment",
   knowledgeBases: "https://developer.watson-orchestrate.ibm.com/knowledge_base/deploy_kb",
   models: "https://developer.watson-orchestrate.ibm.com/llm/managing_llm",
+  flows: "https://developer.watson-orchestrate.ibm.com/tools/manage_tool",
 };
+
+export const flowCommands: CommandCategory[] = [
+  {
+    title: "List & View",
+    commands: [
+      {
+        command: "orchestrate tools list",
+        description: "List all tools (including flows) in your active environment",
+        flags: [
+          { flag: "-v, --verbose", description: "Show detailed output in JSON format" },
+        ],
+      },
+    ],
+  },
+  {
+    title: "Import",
+    commands: [
+      {
+        command: "orchestrate tools import -k flow -f <file>",
+        description: "Import a flow from a YAML/JSON file",
+        example: "orchestrate tools import -k flow -f ./flows/my_flow.yaml",
+        flags: [
+          { flag: "-k, --kind", description: 'Set to "flow" for agentic workflows' },
+          { flag: "-f, --file", description: "Path to flow definition file" },
+        ],
+      },
+    ],
+  },
+  {
+    title: "Export & Remove",
+    commands: [
+      {
+        command: "orchestrate tools export -n <name> -o <output>",
+        description: "Export a flow configuration to a zip file",
+        example: "orchestrate tools export -n my_flow -o ./export/flow.zip",
+        flags: [
+          { flag: "-n, --name", description: "Flow name to export" },
+          { flag: "-o, --output", description: "Output zip file path" },
+        ],
+      },
+      {
+        command: "orchestrate tools remove -n <name>",
+        description: "Remove a flow from your environment",
+        example: "orchestrate tools remove -n obsolete_flow",
+      },
+    ],
+  },
+];

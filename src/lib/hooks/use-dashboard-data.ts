@@ -558,6 +558,23 @@ export function useCachedModels() {
   };
 }
 
+// Flows are tools with type/kind === 'flow' - derived from tools cache
+export function useCachedFlows() {
+  const { data: tools, isLoading, error, refetch } = useCachedTools();
+
+  const flows = useMemo(
+    () => tools.filter((t) => t.type === 'flow' || t.kind === 'flow' || !!t.binding?.flow),
+    [tools],
+  );
+
+  return {
+    data: flows,
+    isLoading,
+    error,
+    refetch,
+  };
+}
+
 // Export direct cache invalidation functions for use outside of hooks
 export function invalidateAgentsCache() {
   useDashboardStore.getState().setAgentsCacheState({
@@ -615,3 +632,6 @@ export function invalidateAllCaches() {
   invalidateKnowledgeBasesCache();
   invalidateModelsCache();
 }
+
+// Flows are derived from tools, so invalidating flows = invalidating tools
+export const invalidateFlowsCache = invalidateToolsCache;
